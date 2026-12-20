@@ -1,0 +1,170 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>連線圈圈叉叉</title>
+<style>
+  :root { color-scheme: dark; --bg:#1a1d23; --panel:#242830; --border:#3a404c; --text:#ecf0f1; --muted:#95a5a6; --x:#ff6b5b; --o:#7fc4ff; --gold:#f1c40f; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:"Segoe UI","PingFang TC","Microsoft JhengHei",sans-serif; background:var(--bg); color:var(--text); min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:16px; gap:12px; }
+  h1 { font-size:1.5rem; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:14px; width:min(440px,100%); display:flex; flex-direction:column; gap:10px; }
+  .card h2 { font-size:1rem; color:var(--gold); }
+  .note { font-size:.82rem; color:var(--muted); line-height:1.5; }
+  button { border:none; border-radius:8px; padding:10px; font-size:.95rem; font-weight:600; cursor:pointer; background:#4a5568; color:#fff; }
+  button.main { background:#27ae60; } button:disabled { opacity:.4; cursor:not-allowed; }
+  textarea { width:100%; height:90px; border-radius:8px; border:1px solid var(--border); background:#14171c; color:var(--text); padding:8px; font-size:.75rem; word-break:break-all; resize:vertical; }
+  .row { display:flex; gap:8px; } .row button { flex:1; }
+  #grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; width:min(330px,100%); }
+  .c { aspect-ratio:1; font-size:3rem; font-weight:900; background:#2c313c; border-radius:12px; display:flex; align-items:center; justify-content:center; cursor:pointer; user-select:none; }
+  .c.X { color:var(--x); } .c.O { color:var(--o); } .c.win { background:#3a5a3a; }
+  #status { font-size:1.15rem; font-weight:700; min-height:1.6em; text-align:center; }
+  .hide { display:none !important; }
+</style>
+</head><body>
+<h1>連線圈圈叉叉（連線測試）</h1>
+
+<div class="card" id="home">
+  <h2>選擇身分</h2>
+  <div class="row"><button class="main" id="bHost">建立房間（房主・X）</button><button class="main" id="bJoin">加入房間（O）</button></div>
+  <p class="note">只用瀏覽器直連（WebRTC），不經過任何伺服器。兩個人要在同一個區域網路（同一個 Wi-Fi）。對手會看到你的區網位址，所以只跟認識的人連線。</p>
+</div>
+
+<div class="card hide" id="hostBox">
+  <h2>房主：步驟</h2>
+  <p class="note">① 把下面「房主連線碼」複製，傳給對方（通訊軟體貼過去即可）。</p>
+  <textarea id="offerOut" readonly placeholder="產生中…"></textarea>
+  <button id="cpOffer">複製房主連線碼</button>
+  <p class="note">② 對方會回你一串「回覆碼」，貼在這裡，按連線。</p>
+  <textarea id="answerIn" placeholder="貼上對方的回覆碼"></textarea>
+  <button class="main" id="bConnect">連線</button>
+</div>
+
+<div class="card hide" id="joinBox">
+  <h2>加入者：步驟</h2>
+  <p class="note">① 貼上房主給你的連線碼，按「產生回覆碼」。</p>
+  <textarea id="offerIn" placeholder="貼上房主連線碼"></textarea>
+  <button class="main" id="bMakeAnswer">產生回覆碼</button>
+  <p class="note">② 把下面的回覆碼複製，傳回給房主，之後等房主按連線。</p>
+  <textarea id="answerOut" readonly placeholder="尚未產生"></textarea>
+  <button id="cpAnswer">複製回覆碼</button>
+</div>
+
+<div class="card hide" id="game" style="align-items:center">
+  <div id="role" class="note"></div>
+  <div id="status"></div>
+  <div id="grid"></div>
+  <button id="bRestart" class="hide">重新開始（房主）</button>
+</div>
+<div class="note" id="msg" style="max-width:440px;text-align:center"></div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  let pc = null, dc = null, isHost = false;
+  let cells = Array(9).fill(''), turn = 'X', winner = '', line = [];
+
+  const say = t => { $('msg').textContent = t; };
+  const show = id => ['home','hostBox','joinBox','game'].forEach(k => $(k).classList.toggle('hide', k !== id));
+
+  // ---- 連線碼：只收 offer/answer，長度與格式都檢查 ----
+  const enc = d => btoa(unescape(encodeURIComponent(JSON.stringify({ type:d.type, sdp:d.sdp }))));
+  function dec(txt, want) {
+    const t = String(txt || '').replace(/\s+/g, '');
+    if (!t || t.length > 30000) throw new Error('連線碼長度不對');
+    const o = JSON.parse(decodeURIComponent(escape(atob(t))));
+    if (!o || o.type !== want || typeof o.sdp !== 'string' || o.sdp.length > 30000) throw new Error('連線碼格式不對');
+    return { type:o.type, sdp:o.sdp };
+  }
+  const iceDone = p => new Promise(res => {
+    if (p.iceGatheringState === 'complete') return res();
+    const t = setTimeout(res, 5000);
+    p.addEventListener('icegatheringstatechange', () => { if (p.iceGatheringState === 'complete') { clearTimeout(t); res(); } });
+  });
+  const newPC = () => {
+    pc = new RTCPeerConnection({ iceServers: [] });   // 區網：不用外部伺服器
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed') say('連線失敗：請確認兩台在同一個 Wi-Fi，重新來一次。');
+      if (pc.connectionState === 'disconnected' || pc.connectionState === 'closed') { if (!$('game').classList.contains('hide')) say('對方已離線。'); }
+    };
+  };
+  const copy = async (ta, btn) => { try { await navigator.clipboard.writeText(ta.value); btn.textContent = '已複製'; } catch (e) { ta.select(); say('請手動複製選取的文字。'); } };
+
+  // ---- 遊戲邏輯（房主當裁判）----
+  function check() {
+    for (const l of LINES) { const [a,b,c] = l; if (cells[a] && cells[a] === cells[b] && cells[a] === cells[c]) { winner = cells[a]; line = l; return; } }
+    if (cells.every(Boolean)) winner = 'draw';
+  }
+  function applyMove(i, who) {
+    if (!Number.isInteger(i) || i < 0 || i > 8 || cells[i] || winner || turn !== who) return false;
+    cells[i] = who; check(); if (!winner) turn = who === 'X' ? 'O' : 'X';
+    return true;
+  }
+  const send = o => { if (dc && dc.readyState === 'open') dc.send(JSON.stringify(o)); };
+  const broadcast = () => send({ t:'state', cells, turn, winner, line });
+  function render() {
+    const g = $('grid'); g.textContent = '';
+    cells.forEach((v, i) => {
+      const d = document.createElement('div'); d.className = 'c' + (v ? ' ' + v : '') + (line.includes(i) ? ' win' : ''); d.textContent = v;
+      d.addEventListener('click', () => onCell(i)); g.appendChild(d);
+    });
+    const me = isHost ? 'X' : 'O';
+    $('role').textContent = `你是 ${me}（${isHost ? '房主' : '加入者'}）`;
+    $('status').textContent = winner === 'draw' ? '平手' : winner ? (winner === me ? '你贏了！' : '你輸了') : (turn === me ? '輪到你' : '等對方下…');
+    $('bRestart').classList.toggle('hide', !(isHost && winner));
+  }
+  function onCell(i) {
+    const me = isHost ? 'X' : 'O';
+    if (winner || turn !== me) return;
+    if (isHost) { if (applyMove(i, 'X')) { broadcast(); render(); } }
+    else send({ t:'move', i });
+  }
+  function onMsg(ev) {
+    if (typeof ev.data !== 'string' || ev.data.length > 500) return;
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (!m || typeof m !== 'object') return;
+    if (isHost && m.t === 'move') { if (applyMove(m.i, 'O')) { broadcast(); render(); } }
+    else if (!isHost && m.t === 'state') {
+      if (!Array.isArray(m.cells) || m.cells.length !== 9 || !m.cells.every(v => v === '' || v === 'X' || v === 'O')) return;
+      if (m.turn !== 'X' && m.turn !== 'O') return;
+      if (!['', 'X', 'O', 'draw'].includes(m.winner)) return;
+      cells = m.cells.slice(); turn = m.turn; winner = m.winner;
+      line = Array.isArray(m.line) ? m.line.filter(n => Number.isInteger(n) && n >= 0 && n < 9).slice(0, 3) : [];
+      render();
+    }
+  }
+  function setupChannel(ch) {
+    dc = ch;
+    ch.onopen = () => { say('已連線！'); show('game'); if (isHost) { cells = Array(9).fill(''); turn = 'X'; winner = ''; line = []; broadcast(); } render(); };
+    ch.onclose = () => say('連線已中斷。');
+    ch.onmessage = onMsg;
+  }
+  $('bRestart').addEventListener('click', () => { if (!isHost) return; cells = Array(9).fill(''); turn = 'X'; winner = ''; line = []; broadcast(); render(); });
+
+  // ---- 房主 ----
+  $('bHost').addEventListener('click', async () => {
+    isHost = true; show('hostBox'); newPC();
+    try {
+      setupChannel(pc.createDataChannel('game'));
+      await pc.setLocalDescription(await pc.createOffer()); await iceDone(pc);
+      $('offerOut').value = enc(pc.localDescription);
+    } catch (e) { say('此環境不支援瀏覽器直連：' + e.message); }
+  });
+  $('cpOffer').addEventListener('click', () => copy($('offerOut'), $('cpOffer')));
+  $('bConnect').addEventListener('click', async () => {
+    try { await pc.setRemoteDescription(dec($('answerIn').value, 'answer')); say('連線中…'); }
+    catch (e) { say('回覆碼有問題：' + e.message); }
+  });
+  // ---- 加入者 ----
+  $('bJoin').addEventListener('click', () => { isHost = false; show('joinBox'); });
+  $('bMakeAnswer').addEventListener('click', async () => {
+    try {
+      const off = dec($('offerIn').value, 'offer'); newPC();
+      pc.ondatachannel = e => setupChannel(e.channel);
+      await pc.setRemoteDescription(off);
+      await pc.setLocalDescription(await pc.createAnswer()); await iceDone(pc);
+      $('answerOut').value = enc(pc.localDescription); say('把回覆碼傳給房主。');
+    } catch (e) { say('連線碼有問題：' + e.message); }
+  });
+  $('cpAnswer').addEventListener('click', () => copy($('answerOut'), $('cpAnswer')));
+})();
+</script>
+</body></html>
