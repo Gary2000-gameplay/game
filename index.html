@@ -1,170 +1,184 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>連線圈圈叉叉</title>
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>圈圈叉叉 線上對戰</title>
 <style>
-  :root { color-scheme: dark; --bg:#1a1d23; --panel:#242830; --border:#3a404c; --text:#ecf0f1; --muted:#95a5a6; --x:#ff6b5b; --o:#7fc4ff; --gold:#f1c40f; }
-  * { box-sizing:border-box; margin:0; padding:0; }
-  body { font-family:"Segoe UI","PingFang TC","Microsoft JhengHei",sans-serif; background:var(--bg); color:var(--text); min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:16px; gap:12px; }
-  h1 { font-size:1.5rem; }
-  .card { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:14px; width:min(440px,100%); display:flex; flex-direction:column; gap:10px; }
-  .card h2 { font-size:1rem; color:var(--gold); }
-  .note { font-size:.82rem; color:var(--muted); line-height:1.5; }
-  button { border:none; border-radius:8px; padding:10px; font-size:.95rem; font-weight:600; cursor:pointer; background:#4a5568; color:#fff; }
-  button.main { background:#27ae60; } button:disabled { opacity:.4; cursor:not-allowed; }
-  textarea { width:100%; height:90px; border-radius:8px; border:1px solid var(--border); background:#14171c; color:var(--text); padding:8px; font-size:.75rem; word-break:break-all; resize:vertical; }
-  .row { display:flex; gap:8px; } .row button { flex:1; }
-  #grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; width:min(330px,100%); }
-  .c { aspect-ratio:1; font-size:3rem; font-weight:900; background:#2c313c; border-radius:12px; display:flex; align-items:center; justify-content:center; cursor:pointer; user-select:none; }
-  .c.X { color:var(--x); } .c.O { color:var(--o); } .c.win { background:#3a5a3a; }
-  #status { font-size:1.15rem; font-weight:700; min-height:1.6em; text-align:center; }
-  .hide { display:none !important; }
-</style>
-</head><body>
-<h1>連線圈圈叉叉（連線測試）</h1>
+:root{color-scheme:dark}
+body{margin:0;padding:16px;background:#15171c;color:#eee;font-family:system-ui,sans-serif;text-align:center}
+h1{font-size:22px;margin:8px 0}
+.box{max-width:420px;margin:12px auto;background:#20232b;border-radius:12px;padding:16px}
+button{background:#4c6ef5;color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:16px;margin:5px;cursor:pointer}
+button.alt{background:#555}
+button:disabled{opacity:.5}
+input{font-size:18px;width:110px;padding:8px;border-radius:8px;border:1px solid #555;background:#0d0f13;color:#fff;text-align:center}
+#board{display:grid;grid-template-columns:repeat(3,92px);gap:6px;justify-content:center;margin:14px 0}
+.c{width:92px;height:92px;background:#3b4252;border-radius:10px;font-size:48px;display:flex;align-items:center;justify-content:center;cursor:pointer;user-select:none}
+.c.X{color:#ff8787}.c.O{color:#74c0fc}
+.c.win{background:#2f9e44}
+#status{font-size:18px;min-height:1.6em}
+.small{font-size:13px;color:#aaa}
+.hide{display:none}
+</style></head><body>
+<h1>圈圈叉叉 線上對戰</h1>
+<div class="small">測試版：配對 + 房間碼（走法經由資料庫轉送，雙方看不到對方 IP）</div>
 
-<div class="card" id="home">
-  <h2>選擇身分</h2>
-  <div class="row"><button class="main" id="bHost">建立房間（房主・X）</button><button class="main" id="bJoin">加入房間（O）</button></div>
-  <p class="note">只用瀏覽器直連（WebRTC），不經過任何伺服器。兩個人要在同一個區域網路（同一個 Wi-Fi）。對手會看到你的區網位址，所以只跟認識的人連線。</p>
+<div id="lobby" class="box">
+  <div id="lmsg" class="small">連線中…</div>
+  <div><button id="btnRandom" disabled>隨機配對</button></div>
+  <div><button id="btnCreate" class="alt" disabled>建立房間</button></div>
+  <div>
+    <input id="codeIn" maxlength="4" inputmode="numeric" placeholder="房間碼">
+    <button id="btnJoin" class="alt" disabled>加入</button>
+  </div>
 </div>
 
-<div class="card hide" id="hostBox">
-  <h2>房主：步驟</h2>
-  <p class="note">① 把下面「房主連線碼」複製，傳給對方（通訊軟體貼過去即可）。</p>
-  <textarea id="offerOut" readonly placeholder="產生中…"></textarea>
-  <button id="cpOffer">複製房主連線碼</button>
-  <p class="note">② 對方會回你一串「回覆碼」，貼在這裡，按連線。</p>
-  <textarea id="answerIn" placeholder="貼上對方的回覆碼"></textarea>
-  <button class="main" id="bConnect">連線</button>
-</div>
-
-<div class="card hide" id="joinBox">
-  <h2>加入者：步驟</h2>
-  <p class="note">① 貼上房主給你的連線碼，按「產生回覆碼」。</p>
-  <textarea id="offerIn" placeholder="貼上房主連線碼"></textarea>
-  <button class="main" id="bMakeAnswer">產生回覆碼</button>
-  <p class="note">② 把下面的回覆碼複製，傳回給房主，之後等房主按連線。</p>
-  <textarea id="answerOut" readonly placeholder="尚未產生"></textarea>
-  <button id="cpAnswer">複製回覆碼</button>
-</div>
-
-<div class="card hide" id="game" style="align-items:center">
-  <div id="role" class="note"></div>
+<div id="game" class="box hide">
   <div id="status"></div>
-  <div id="grid"></div>
-  <button id="bRestart" class="hide">重新開始（房主）</button>
+  <div id="board"></div>
+  <button id="btnAgain" class="hide">再來一局</button>
+  <button id="btnLeave" class="alt">離開</button>
 </div>
-<div class="note" id="msg" style="max-width:440px;text-align:center"></div>
 
-<script>
-(() => {
-  const $ = id => document.getElementById(id);
-  const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
-  let pc = null, dc = null, isHost = false;
-  let cells = Array(9).fill(''), turn = 'X', winner = '', line = [];
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAuth, signInAnonymously} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getDatabase, ref, onValue, update, set, runTransaction, onDisconnect, remove} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 
-  const say = t => { $('msg').textContent = t; };
-  const show = id => ['home','hostBox','joinBox','game'].forEach(k => $(k).classList.toggle('hide', k !== id));
+const firebaseConfig = {
+  apiKey: "AIzaSyAXfXx2FBOuEtQA9URZdmdbLZLRRycqGNk",
+  authDomain: "xiangqi-gary2000.firebaseapp.com",
+  databaseURL: "https://xiangqi-gary2000-default-rtdb.firebaseio.com",
+  projectId: "xiangqi-gary2000",
+  storageBucket: "xiangqi-gary2000.firebasestorage.app",
+  messagingSenderId: "867819695543",
+  appId: "1:867819695543:web:fb1dc680564144be030c32"
+};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getDatabase(app);
+const $ = id => document.getElementById(id);
+let me = null, unsubGame = null, unsubMatch = null, code = null, G = null, waiting = false;
+const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
 
-  // ---- 連線碼：只收 offer/answer，長度與格式都檢查 ----
-  const enc = d => btoa(unescape(encodeURIComponent(JSON.stringify({ type:d.type, sdp:d.sdp }))));
-  function dec(txt, want) {
-    const t = String(txt || '').replace(/\s+/g, '');
-    if (!t || t.length > 30000) throw new Error('連線碼長度不對');
-    const o = JSON.parse(decodeURIComponent(escape(atob(t))));
-    if (!o || o.type !== want || typeof o.sdp !== 'string' || o.sdp.length > 30000) throw new Error('連線碼格式不對');
-    return { type:o.type, sdp:o.sdp };
-  }
-  const iceDone = p => new Promise(res => {
-    if (p.iceGatheringState === 'complete') return res();
-    const t = setTimeout(res, 5000);
-    p.addEventListener('icegatheringstatechange', () => { if (p.iceGatheringState === 'complete') { clearTimeout(t); res(); } });
-  });
-  const newPC = () => {
-    pc = new RTCPeerConnection({ iceServers: [] });   // 區網：不用外部伺服器
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') say('連線失敗：請確認兩台在同一個 Wi-Fi，重新來一次。');
-      if (pc.connectionState === 'disconnected' || pc.connectionState === 'closed') { if (!$('game').classList.contains('hide')) say('對方已離線。'); }
-    };
-  };
-  const copy = async (ta, btn) => { try { await navigator.clipboard.writeText(ta.value); btn.textContent = '已複製'; } catch (e) { ta.select(); say('請手動複製選取的文字。'); } };
+function setMsg(t){ $('lmsg').textContent = t; }
+function lobbyButtons(on){ ['btnRandom','btnCreate','btnJoin'].forEach(i => $(i).disabled = !on); }
 
-  // ---- 遊戲邏輯（房主當裁判）----
-  function check() {
-    for (const l of LINES) { const [a,b,c] = l; if (cells[a] && cells[a] === cells[b] && cells[a] === cells[c]) { winner = cells[a]; line = l; return; } }
-    if (cells.every(Boolean)) winner = 'draw';
-  }
-  function applyMove(i, who) {
-    if (!Number.isInteger(i) || i < 0 || i > 8 || cells[i] || winner || turn !== who) return false;
-    cells[i] = who; check(); if (!winner) turn = who === 'X' ? 'O' : 'X';
-    return true;
-  }
-  const send = o => { if (dc && dc.readyState === 'open') dc.send(JSON.stringify(o)); };
-  const broadcast = () => send({ t:'state', cells, turn, winner, line });
-  function render() {
-    const g = $('grid'); g.textContent = '';
-    cells.forEach((v, i) => {
-      const d = document.createElement('div'); d.className = 'c' + (v ? ' ' + v : '') + (line.includes(i) ? ' win' : ''); d.textContent = v;
-      d.addEventListener('click', () => onCell(i)); g.appendChild(d);
+signInAnonymously(auth).then(cred => {
+  me = cred.user.uid; setMsg('已連線，選一種方式開始'); lobbyButtons(true);
+}).catch(e => setMsg('連線失敗：' + e.code + '（請確認已啟用匿名登入）'));
+
+function show(game){ $('lobby').classList.toggle('hide', game); $('game').classList.toggle('hide', !game); }
+
+// ---------- 隨機配對 ----------
+$('btnRandom').onclick = async () => {
+  lobbyButtons(false);
+  let opp = null;
+  const wref = ref(db, 'lobby/waiting');
+  try {
+    const res = await runTransaction(wref, cur => {
+      opp = null;
+      if (cur && typeof cur.uid === 'string' && cur.uid !== me) { opp = cur.uid; return null; }
+      return {uid: me, t: Date.now()};
     });
-    const me = isHost ? 'X' : 'O';
-    $('role').textContent = `你是 ${me}（${isHost ? '房主' : '加入者'}）`;
-    $('status').textContent = winner === 'draw' ? '平手' : winner ? (winner === me ? '你贏了！' : '你輸了') : (turn === me ? '輪到你' : '等對方下…');
-    $('bRestart').classList.toggle('hide', !(isHost && winner));
-  }
-  function onCell(i) {
-    const me = isHost ? 'X' : 'O';
-    if (winner || turn !== me) return;
-    if (isHost) { if (applyMove(i, 'X')) { broadcast(); render(); } }
-    else send({ t:'move', i });
-  }
-  function onMsg(ev) {
-    if (typeof ev.data !== 'string' || ev.data.length > 500) return;
-    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-    if (!m || typeof m !== 'object') return;
-    if (isHost && m.t === 'move') { if (applyMove(m.i, 'O')) { broadcast(); render(); } }
-    else if (!isHost && m.t === 'state') {
-      if (!Array.isArray(m.cells) || m.cells.length !== 9 || !m.cells.every(v => v === '' || v === 'X' || v === 'O')) return;
-      if (m.turn !== 'X' && m.turn !== 'O') return;
-      if (!['', 'X', 'O', 'draw'].includes(m.winner)) return;
-      cells = m.cells.slice(); turn = m.turn; winner = m.winner;
-      line = Array.isArray(m.line) ? m.line.filter(n => Number.isInteger(n) && n >= 0 && n < 9).slice(0, 3) : [];
-      render();
+    if (opp) {
+      const c = newCode();
+      const ok = await createGame(c, opp, me);           // 先來的人當 X
+      if (ok) { await set(ref(db, 'matches/' + opp), c); enter(c); return; }
+      lobbyButtons(true); setMsg('配對失敗，請再試一次'); return;
     }
-  }
-  function setupChannel(ch) {
-    dc = ch;
-    ch.onopen = () => { say('已連線！'); show('game'); if (isHost) { cells = Array(9).fill(''); turn = 'X'; winner = ''; line = []; broadcast(); } render(); };
-    ch.onclose = () => say('連線已中斷。');
-    ch.onmessage = onMsg;
-  }
-  $('bRestart').addEventListener('click', () => { if (!isHost) return; cells = Array(9).fill(''); turn = 'X'; winner = ''; line = []; broadcast(); render(); });
+    waiting = true;
+    onDisconnect(wref).remove();
+    setMsg('配對中…等待另一位玩家按「隨機配對」');
+    $('btnRandom').textContent = '取消配對'; $('btnRandom').disabled = false;
+    $('btnRandom').onclick = cancelWait;
+    unsubMatch = onValue(ref(db, 'matches/' + me), snap => {
+      const c = snap.val();
+      if (typeof c === 'string' && /^\d{4}$/.test(c)) {
+        stopWait(); remove(ref(db, 'matches/' + me)); enter(c);
+      }
+    });
+  } catch (e) { setMsg('錯誤：' + e.code); lobbyButtons(true); }
+};
+function stopWait(){ waiting = false; if (unsubMatch) { unsubMatch(); unsubMatch = null; } }
+async function cancelWait(){
+  stopWait();
+  await runTransaction(ref(db, 'lobby/waiting'), cur => (cur && cur.uid === me) ? null : cur);
+  location.reload();
+}
 
-  // ---- 房主 ----
-  $('bHost').addEventListener('click', async () => {
-    isHost = true; show('hostBox'); newPC();
-    try {
-      setupChannel(pc.createDataChannel('game'));
-      await pc.setLocalDescription(await pc.createOffer()); await iceDone(pc);
-      $('offerOut').value = enc(pc.localDescription);
-    } catch (e) { say('此環境不支援瀏覽器直連：' + e.message); }
+// ---------- 房間 ----------
+function newCode(){ return String(Math.floor(Math.random() * 9000) + 1000); }
+async function createGame(c, x, o){
+  const r = await runTransaction(ref(db, 'games/' + c), cur => {
+    if (cur) return;                                  // 已存在就放棄
+    const g = {x, board: '---------', turn: 'X', over: false, winner: ''};
+    if (o) g.o = o;
+    return g;
   });
-  $('cpOffer').addEventListener('click', () => copy($('offerOut'), $('cpOffer')));
-  $('bConnect').addEventListener('click', async () => {
-    try { await pc.setRemoteDescription(dec($('answerIn').value, 'answer')); say('連線中…'); }
-    catch (e) { say('回覆碼有問題：' + e.message); }
+  return r.committed;
+}
+$('btnCreate').onclick = async () => {
+  lobbyButtons(false);
+  for (let i = 0; i < 5; i++) {
+    const c = newCode();
+    if (await createGame(c, me, null)) { enter(c); return; }
+  }
+  setMsg('建立失敗，請再試'); lobbyButtons(true);
+};
+$('btnJoin').onclick = async () => {
+  const c = $('codeIn').value.trim();
+  if (!/^\d{4}$/.test(c)) { setMsg('房間碼是 4 位數字'); return; }
+  lobbyButtons(false);
+  let reason = '';
+  const r = await runTransaction(ref(db, 'games/' + c), cur => {
+    if (!cur) { reason = '找不到這個房間'; return; }
+    if (cur.x === me || cur.o === me) { reason = ''; return; }   // 已經在裡面
+    if (cur.o) { reason = '房間已滿'; return; }
+    cur.o = me; return cur;
   });
-  // ---- 加入者 ----
-  $('bJoin').addEventListener('click', () => { isHost = false; show('joinBox'); });
-  $('bMakeAnswer').addEventListener('click', async () => {
-    try {
-      const off = dec($('offerIn').value, 'offer'); newPC();
-      pc.ondatachannel = e => setupChannel(e.channel);
-      await pc.setRemoteDescription(off);
-      await pc.setLocalDescription(await pc.createAnswer()); await iceDone(pc);
-      $('answerOut').value = enc(pc.localDescription); say('把回覆碼傳給房主。');
-    } catch (e) { say('連線碼有問題：' + e.message); }
-  });
-  $('cpAnswer').addEventListener('click', () => copy($('answerOut'), $('cpAnswer')));
-})();
-</script>
-</body></html>
+  if (r.committed || (r.snapshot.exists() && (r.snapshot.val().x === me || r.snapshot.val().o === me))) enter(c);
+  else { setMsg(reason || '加入失敗'); lobbyButtons(true); }
+};
+
+// ---------- 對局 ----------
+function enter(c){
+  code = c; show(true);
+  if (unsubGame) unsubGame();
+  unsubGame = onValue(ref(db, 'games/' + c), snap => { G = snap.val(); render(); });
+}
+$('btnLeave').onclick = () => location.reload();
+$('btnAgain').onclick = () => update(ref(db, 'games/' + code), {board: '---------', turn: 'X', over: false, winner: ''});
+
+function winnerOf(b){
+  for (const [a,c,d] of LINES) if (b[a] !== '-' && b[a] === b[c] && b[a] === b[d]) return {w: b[a], line: [a,c,d]};
+  return b.includes('-') ? null : {w: 'D', line: []};
+}
+function render(){
+  const bd = $('board'); bd.textContent = '';
+  if (!G) { $('status').textContent = '房間已不存在'; return; }
+  const role = G.x === me ? 'X' : G.o === me ? 'O' : null;
+  const full = !!G.o;
+  const res = winnerOf(G.board);
+  for (let i = 0; i < 9; i++) {
+    const d = document.createElement('div');
+    d.className = 'c' + (G.board[i] !== '-' ? ' ' + G.board[i] : '') + (res && res.line.includes(i) ? ' win' : '');
+    d.textContent = G.board[i] === '-' ? '' : (G.board[i] === 'X' ? '✕' : '◯');
+    d.onclick = () => move(i);
+    bd.appendChild(d);
+  }
+  let s;
+  if (!full) s = '房間碼：' + code + '　等待對手加入…';
+  else if (res) s = res.w === 'D' ? '平手' : (res.w === role ? '你贏了！' : '你輸了');
+  else s = G.turn === role ? '輪到你（' + (role === 'X' ? '✕' : '◯') + '）' : '等對手下…';
+  if (full && !res) s = '你是 ' + (role === 'X' ? '✕' : '◯') + '　' + s;
+  $('status').textContent = s;
+  $('btnAgain').classList.toggle('hide', !(full && res));
+}
+function move(i){
+  if (!G || !G.o || G.over) return;
+  const role = G.x === me ? 'X' : G.o === me ? 'O' : null;
+  if (!role || G.turn !== role || G.board[i] !== '-') return;
+  const b = G.board.slice(0, i) + role + G.board.slice(i + 1);
+  const res = winnerOf(b);
+  update(ref(db, 'games/' + code), {board: b, turn: role === 'X' ? 'O' : 'X', over: !!res, winner: res ? res.w : ''});
+}
+</script></body></html>
