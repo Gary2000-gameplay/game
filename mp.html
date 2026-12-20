@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>暗棋洗牌測試</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;padding:14px;background:#15171c;color:#eee;font-family:system-ui,sans-serif;text-align:center}
+h1{font-size:20px;margin:6px 0}
+.box{max-width:560px;margin:10px auto;background:#20232b;border-radius:12px;padding:14px}
+button{background:#4c6ef5;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:15px;margin:4px;cursor:pointer}
+button.alt{background:#555}button:disabled{opacity:.5}
+input{font-size:18px;width:100px;padding:7px;border-radius:8px;border:1px solid #555;background:#0d0f13;color:#fff;text-align:center}
+#grid{display:grid;grid-template-columns:repeat(8,1fr);gap:5px;margin:10px 0}
+.c{aspect-ratio:1;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:22px;background:#3b4252;cursor:pointer;user-select:none}
+.c.up{background:#f3e3c0;color:#b00}.c.up.b{color:#111}.c.wait{opacity:.6}
+.small{font-size:13px;color:#aaa}.hide{display:none}
+#log{text-align:left;font-size:12px;color:#9ab;white-space:pre-wrap;max-height:130px;overflow:auto}
+</style></head><body>
+<h1>暗棋洗牌測試（翻牌保密）</h1>
+<div class="small">兩人各持每格專屬的鑰匙，要雙方同時交出才解得開，任何一方都不能提前偷看。</div>
+
+<div id="lobby" class="box">
+  <div id="lmsg" class="small">連線中…</div>
+  <button id="btnCreate" disabled>建立房間</button>
+  <input id="codeIn" maxlength="4" inputmode="numeric" placeholder="房間碼">
+  <button id="btnJoin" class="alt" disabled>加入</button>
+</div>
+
+<div id="game" class="box hide">
+  <div id="status"></div>
+  <div id="grid"></div>
+  <button id="btnAudit" class="alt" disabled>結束並稽核（公開全部鑰匙）</button>
+  <button id="btnPeek" class="alt" disabled>嘗試偷看（只用我手上有的）</button>
+  <div id="peekOut" class="small"></div>
+  <div id="log"></div>
+</div>
+
+<script src="mpcrypto.js"></script>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAuth, signInAnonymously} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getDatabase, ref, get, set, onValue} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+const app = initializeApp({
+  apiKey: "AIzaSyAXfXx2FBOuEtQA9URZdmdbLZLRRycqGNk",
+  authDomain: "xiangqi-gary2000.firebaseapp.com",
+  databaseURL: "https://xiangqi-gary2000-default-rtdb.firebaseio.com",
+  projectId: "xiangqi-gary2000", appId: "1:867819695543:web:fb1dc680564144be030c32"});
+const auth = getAuth(app), db = getDatabase(app);
+const $ = id => document.getElementById(id);
+const NAMES = ['帥','仕','仕','相','相','俥','俥','傌','傌','炮','炮','兵','兵','兵','兵','兵','將','士','士','象','象','車','車','馬','馬','包','包','卒','卒','卒','卒','卒'];
+const isRed = i => i < 16;
+let me, code, role, P, G = null, sent = {}, shown = {};
+const log = t => { $('log').textContent += t + '\n'; $('log').scrollTop = 1e9; };
+const mk = r => r + 'm';           // am = A 的訊息，bm = B 的訊息
+const W = (path, v) => set(ref(db, 'mp/' + code + '/' + path), v);
+
+signInAnonymously(auth).then(c => { me = c.user.uid; $('lmsg').textContent = '已連線'; $('btnCreate').disabled = false; $('btnJoin').disabled = false; })
+  .catch(e => $('lmsg').textContent = '連線失敗：' + (e.code || e.message));
+
+$('btnCreate').onclick = async () => {
+  for (let i = 0; i < 5; i++) {
+    code = String(Math.floor(Math.random() * 9000) + 1000);
+    try { await set(ref(db, 'mp/' + code + '/a'), me); role = 'a'; start(); return; } catch (e) { if (i === 4) $('lmsg').textContent = '建立失敗：' + (e.code || e.message); }
+  }
+};
+$('btnJoin').onclick = async () => {
+  const c = $('codeIn').value.trim(); if (!/^\d{4}$/.test(c)) { $('lmsg').textContent = '房間碼是 4 位數字'; return; }
+  try {
+    const s = await get(ref(db, 'mp/' + c));
+    if (!s.exists()) { $('lmsg').textContent = '找不到房間'; return; }
+    const g = s.val(); code = c;
+    if (g.a === me) role = 'a'; else if (g.b === me) role = 'b';
+    else if (g.b) { $('lmsg').textContent = '房間已滿'; return; }
+    else { await set(ref(db, 'mp/' + c + '/b'), me); role = 'b'; }
+    start();
+  } catch (e) { $('lmsg').textContent = '加入失敗：' + (e.code || e.message); }
+};
+
+function start() {
+  $('lobby').classList.add('hide'); $('game').classList.remove('hide');
+  P = new MP.Player(role);
+  log('你是玩家 ' + role.toUpperCase() + '，房間 ' + code);
+  onValue(ref(db, 'mp/' + code), s => { G = s.val() || {}; step(); });
+}
+const mine = () => (G && G[mk(role)]) || {};
+const theirs = () => (G && G[mk(role === 'a' ? 'b' : 'a')]) || {};
+async function once(name, fn) { if (sent[name]) return; sent[name] = 1; try { await fn(); } catch (e) { log('錯誤(' + name + ')：' + (e.code || e.message)); } }
+
+function step() {
+  if (!G) return;
+  const st = $('status');
+  if (role === 'a') {
+    if (!G.b) { st.textContent = '房間碼：' + code + '　等待對手加入…'; return; }
+    once('s1', async () => { await W('am/L1', P.step1()); log('已洗牌並加鎖（步驟1）'); });
+    if (theirs().L2) once('s3', async () => { await W('am/L3', P.step3(theirs().L2)); log('步驟3完成'); });
+    if (theirs().L4 && !P.C) { P.setBoard(theirs().L4); log('洗牌完成，棋盤已就緒'); }
+  } else {
+    if (theirs().L1) once('s2', async () => { await W('bm/L2', P.step2(theirs().L1)); log('步驟2完成'); });
+    if (theirs().L3) once('s4', async () => { const L4 = P.step4(theirs().L3); P.setBoard(L4); await W('bm/L4', L4); log('洗牌完成，棋盤已就緒'); });
+  }
+  if (!P.C) { st.textContent = '洗牌中…'; return; }
+  $('btnAudit').disabled = false; $('btnPeek').disabled = false;
+  // 對手交了某格的鑰匙，我（誠實的客戶端）也交出我的
+  for (let j = 0; j < 32; j++) if (theirs()['k' + j] && !mine()['k' + j]) once('k' + j, () => W(mk(role) + '/k' + j, P.myKey(j)));
+  render();
+}
+function render() {
+  const g = $('grid'); g.textContent = ''; let up = 0;
+  for (let j = 0; j < 32; j++) {
+    const d = document.createElement('div'); d.className = 'c';
+    const ka = (G.am || {})['k' + j], kb = (G.bm || {})['k' + j];
+    if (ka && kb) {
+      const id = MP.open(P.C, j, ka, kb);
+      if (id >= 0) { up++; d.classList.add('up'); if (!isRed(id)) d.classList.add('b'); d.textContent = NAMES[id]; }
+      else { d.textContent = '✗'; log('第 ' + j + ' 格鑰匙無效！對手可能作弊'); }
+    } else if (mine()['k' + j]) { d.classList.add('wait'); d.textContent = '…'; }
+    else { d.textContent = '？'; d.onclick = () => once('k' + j, () => W(mk(role) + '/k' + j, P.myKey(j))); }
+    g.appendChild(d);
+  }
+  $('status').textContent = '已翻開 ' + up + ' / 32（點「？」翻牌，對手會自動配合交出鑰匙）';
+}
+$('btnAudit').onclick = async () => {
+  for (let j = 0; j < 32; j++) if (!mine()['k' + j]) once('k' + j, () => W(mk(role) + '/k' + j, P.myKey(j)));
+  log('已公開全部鑰匙，等待對手…');
+  const t = setInterval(() => {
+    const A = G.am || {}, B = G.bm || {}, KA = [], KB = [];
+    for (let j = 0; j < 32; j++) { KA.push(A['k' + j]); KB.push(B['k' + j]); }
+    if (KA.every(Boolean) && KB.every(Boolean)) { clearInterval(t); log(MP.audit(P.C, KA, KB) ? '稽核通過：32 顆棋剛好各一，沒人作弊' : '稽核失敗：有人作弊！'); }
+  }, 500);
+};
+$('btnPeek').onclick = () => {
+  // 我手上有的：自己的鑰匙 + 公開的棋盤密文。拿自己的鑰匙去解沒翻的格子：
+  let got = 0, n = 0;
+  for (let j = 0; j < 32; j++) {
+    if (((G.am || {})['k' + j]) && ((G.bm || {})['k' + j])) continue;     // 已翻開的不算
+    n++; const k = P.myKey(j); if (MP.open(P.C, j, k, k) >= 0) got++;
+  }
+  $('peekOut').textContent = '偷看 ' + n + ' 格未翻的棋，成功解出 ' + got + ' 格（預期 0）';
+};
+</script></body></html>

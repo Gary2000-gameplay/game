@@ -21,8 +21,37 @@
         ".read": "auth != null",
         ".write": "auth != null && ( (!data.exists() && (newData.child('x').val() === auth.uid || newData.child('o').val() === auth.uid)) || (data.exists() && !data.child('o').exists() && newData.child('o').val() === auth.uid) || (data.child('o').exists() && data.child('over').val() === true && (data.child('x').val() === auth.uid || data.child('o').val() === auth.uid)) || (data.child('o').exists() && data.child('turn').val() === 'X' && data.child('x').val() === auth.uid) || (data.child('o').exists() && data.child('turn').val() === 'O' && data.child('o').val() === auth.uid) )",
         ".validate": "$g.matches(/^[0-9]{4}$/) && newData.hasChildren(['x','board','turn','over','winner']) && newData.child('board').isString() && newData.child('board').val().matches(/^[-XO]{9}$/) && newData.child('turn').val().matches(/^[XO]$/) && newData.child('over').isBoolean() && newData.child('winner').val().matches(/^[XOD]?$/) && (!data.exists() || newData.child('x').val() === data.child('x').val()) && (!data.child('o').exists() || newData.child('o').val() === data.child('o').val())",
-        "x": {".validate": "newData.isString()"},
-        "o": {".validate": "newData.isString()"}
+        "x": {
+          ".validate": "newData.isString()"
+        },
+        "o": {
+          ".validate": "newData.isString()"
+        }
+      }
+    },
+    "mp": {
+      "$c": {
+        ".read": "auth != null",
+        "a": {
+          ".write": "auth != null && !data.exists() && newData.val() === auth.uid",
+          ".validate": "newData.isString()"
+        },
+        "b": {
+          ".write": "auth != null && !data.exists() && root.child('mp').child($c).child('a').exists() && newData.val() === auth.uid",
+          ".validate": "newData.isString()"
+        },
+        "am": {
+          "$k": {
+            ".write": "auth != null && !data.exists() && root.child('mp').child($c).child('a').val() === auth.uid",
+            ".validate": "newData.isString() && newData.val().length < 20000"
+          }
+        },
+        "bm": {
+          "$k": {
+            ".write": "auth != null && !data.exists() && root.child('mp').child($c).child('b').val() === auth.uid",
+            ".validate": "newData.isString() && newData.val().length < 20000"
+          }
+        }
       }
     }
   }
