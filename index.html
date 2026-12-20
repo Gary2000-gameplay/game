@@ -41,7 +41,7 @@ input{font-size:18px;width:110px;padding:8px;border-radius:8px;border:1px solid 
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth, signInAnonymously} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getDatabase, ref, onValue, update, set, runTransaction, onDisconnect, remove} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+import {getDatabase, ref, get, onValue, update, set, runTransaction, onDisconnect, remove} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyAXfXx2FBOuEtQA9URZdmdbLZLRRycqGNk",
@@ -118,25 +118,29 @@ async function createGame(c, x, o){
 }
 $('btnCreate').onclick = async () => {
   lobbyButtons(false);
-  for (let i = 0; i < 5; i++) {
-    const c = newCode();
-    if (await createGame(c, me, null)) { enter(c); return; }
-  }
-  setMsg('建立失敗，請再試'); lobbyButtons(true);
+  try {
+    for (let i = 0; i < 5; i++) {
+      const c = newCode();
+      if (await createGame(c, me, null)) { enter(c); return; }
+    }
+    setMsg('建立失敗，請再試');
+  } catch (e) { setMsg('建立失敗：' + (e.code || e.message)); }
+  lobbyButtons(true);
 };
 $('btnJoin').onclick = async () => {
   const c = $('codeIn').value.trim();
   if (!/^\d{4}$/.test(c)) { setMsg('房間碼是 4 位數字'); return; }
   lobbyButtons(false);
-  let reason = '';
-  const r = await runTransaction(ref(db, 'games/' + c), cur => {
-    if (!cur) { reason = '找不到這個房間'; return; }
-    if (cur.x === me || cur.o === me) { reason = ''; return; }   // 已經在裡面
-    if (cur.o) { reason = '房間已滿'; return; }
-    cur.o = me; return cur;
-  });
-  if (r.committed || (r.snapshot.exists() && (r.snapshot.val().x === me || r.snapshot.val().o === me))) enter(c);
-  else { setMsg(reason || '加入失敗'); lobbyButtons(true); }
+  try {
+    const gref = ref(db, 'games/' + c);
+    const snap = await get(gref);
+    if (!snap.exists()) { setMsg('找不到這個房間'); lobbyButtons(true); return; }
+    const g = snap.val();
+    if (g.x === me || g.o === me) { enter(c); return; }
+    if (g.o) { setMsg('房間已滿'); lobbyButtons(true); return; }
+    await set(ref(db, 'games/' + c + '/o'), me);
+    enter(c);
+  } catch (e) { setMsg('加入失敗：' + (e.code || e.message)); lobbyButtons(true); }
 };
 
 // ---------- 對局 ----------
