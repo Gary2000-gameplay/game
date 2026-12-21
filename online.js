@@ -1,6 +1,6 @@
 // 線上對戰（房間碼）：兩邊各自跑同一份規則，只傳「點擊」；暗棋身分用交換加密，翻到才揭曉。
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import {getAuth, signInAnonymously} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getAuth, signInAnonymously, setPersistence, browserSessionPersistence} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {getDatabase, ref, get, set, onValue} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 
 const app = initializeApp({
@@ -162,7 +162,7 @@ async function audit() {
 }
 
 // ---------- 大廳與連線 ----------
-signInAnonymously(auth).then(c => { me = c.user.uid; olMsg('已連線，可以建立或加入房間'); $('olCreate').disabled = false; $('olJoin').disabled = false; })
+setPersistence(auth, browserSessionPersistence).catch(() => {}).then(() => signInAnonymously(auth)).then(c => { me = c.user.uid; olMsg('已連線，可以建立或加入房間'); $('olCreate').disabled = false; $('olJoin').disabled = false; })
   .catch(e => olMsg('連線失敗：' + (e.code || e.message)));
 
 $('olCreate').onclick = async () => {
@@ -178,6 +178,7 @@ $('olJoin').onclick = async () => {
     const s = await get(ref(db, 'mp/' + c));
     if (!s.exists()) { olMsg('找不到房間'); return; }
     const g = s.val(); code = c;
+    if (g.a === me && !g.b) { olMsg('這是你自己建立的房間。請用另一個瀏覽器（或無痕視窗）加入。'); return; }
     if (g.a === me) role = 'a'; else if (g.b === me) role = 'b';
     else if (g.b) { olMsg('房間已滿'); return; }
     else { await set(ref(db, 'mp/' + c + '/b'), me); role = 'b'; }
