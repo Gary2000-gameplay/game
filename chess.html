@@ -1227,7 +1227,8 @@ function render() {
   boardEl.innerHTML = '';
   const cur = new Map(), parts = new Map();
   const fogV = fogOn() ? visionSet(playerColor) : null, fogHiddenIds = [];
-  const pm = (fogV && current !== playerColor) ? [] : possibleMoves;
+  const aimHide = ON.active && ON.hideAim();   // 線上：對手看不到我選了哪顆、想走哪裡
+  const pm = ((fogV && current !== playerColor) || aimHide) ? [] : possibleMoves;
   const showPath = lastPath && (vsAI ? lastPath.color !== playerColor : true) && (!fogV || lastPath.cells.some(q => fogV.has(q[0]*COLS+q[1])));
   for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
     const cell = mk('div', 'cell' + ((r+c)%2 ? ' alt' : '') + (isWater(r,c) ? ' water' : '') + (fogV && !fogV.has(r*COLS+c) ? ' fog' : ''));
@@ -1242,7 +1243,7 @@ function render() {
       parts.set(p.id, b);
       if (p.stunned > 0 && p.faceUp) cell.classList.add('stun-mark');
     }
-    if (selected && selected.r===r && selected.c===c) cell.classList.add('selected');
+    if (!aimHide && selected && selected.r===r && selected.c===c) cell.classList.add('selected');
     const mv = pm.find(m => m.r===r && m.c===c);
     if (mv && mv.type!=='self') cell.classList.add(p && p.faceUp ? 'target' : 'highlight');
     if (fogV && p && !p.faceUp && !gameOver && !busy && current === playerColor && canFlipHere(playerColor, r, c)) cell.classList.add('canflip');
@@ -1504,7 +1505,7 @@ function clearFlipFlags() { for (const p of allPieces()) { p._justFlipped = fals
 
 function updateStatusExtra() {
   let html = '';
-  const p = selPiece();
+  const p = (ON.active && ON.hideAim()) ? null : selPiece();
   if (p && p.faceUp) {
     html += `<div><b style="color:var(--${p.color})">${label(p)}</b> 天賦 ${p.talent|0}${p.stunned ? ` <span style="color:#d7a8ff">眩暈剩 ${p.stunned} 回合</span>` : ''}</div>`;
     const sk = SKILL[p.type], lim = isLimit(p);
@@ -1651,7 +1652,7 @@ function stepChip(p) {
     if (sess.kind==='rally') return `剩${sess.budget.get(p)|0}步`;
     return sess.kind==='soldier' ? `剩${sess.steps}步` : sess.kind==='cannon' ? '連吃' : '+1步';
   }
-  const sp = selPiece();
+  const sp = (ON.active && ON.hideAim()) ? null : selPiece();
   if (!sess && sp === p && p.type==='soldier' && isLimit(p) && p.stunned===0) return '2步';
   return '';
 }

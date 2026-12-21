@@ -37,6 +37,7 @@ function idList(mode) {
 // ---------- 引擎掛勾 ----------
 ON.Need = class extends Error { constructor(r, c) { super('need'); this.r = r; this.c = c; } };
 ON.humanTurn = () => !gameOver && !busy && !ON.pending && (ON.remote || ON.myTurn());
+ON.hideAim = () => !ON.myTurn();
 ON.myTurn = () => firstFlipDone ? current === ON.myColor : ON.role === ON.firstFlipper;
 ON.canAct = () => !gameOver && !busy && !ON.pending && !ON.applying && ON.myTurn();
 ON.makePieces = () => {
@@ -89,6 +90,15 @@ function installWrappers() {
       if (!was && firstFlipDone) { const col = board[r][c].color; ON.myColor = ON.role === ON.firstFlipper ? col : opp(col); updateTurnBanner(); }
     });
   };
+  const _ub = updateButtons, _ss = setStatus;
+  globalThis.updateButtons = () => {
+    _ub();
+    if (ON.active && !ON.remote && ON.hideAim()) {
+      for (const id of ['btnUlt', 'btnLimit', 'btnEnd', 'btnCancel']) { const e = $(id); if (e) { e.disabled = true; e.classList.remove('on'); } }
+      $('btnUlt').textContent = `使用大招 (${ULT_COST}點)`;
+    }
+  };
+  globalThis.setStatus = msg => _ss(ON.active && !gameOver && ON.hideAim() && firstFlipDone ? '對手回合…' : msg);
   globalThis.finishGame = (msg, winner) => { _fg(msg, winner); if (ON.active) audit(); };
   globalThis.endTurn = () => { _et(); if (ON.active) afterTurn(); };
 }
