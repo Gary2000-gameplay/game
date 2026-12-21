@@ -2,7 +2,7 @@
 // 一格要同時拿到雙方的鑰匙才解得開，所以任何一方都無法提前偷看沒翻的棋。
 (function (root) {
   const P = BigInt('0xDE53078749618B844F37F1FB1BBEE3438F54CF2F808500B495392EB2B00FECC4D80DDED1C22248AB148FD7808E426AD7B3AD03CA4AFCC3F901884CB7046761F8FF1A40368EC5E4254F4F6EE9102A37BE59AFFBF02EDAA134ACE718014DF89E56790CEEAEBEE0A4B4919A0232C5BC78DB3165EA0C6FB79E83B5C0DB4CB548F21F');
-  const Q = (P - 1n) / 2n, N = 32, HEXLEN = 256;
+  const Q = (P - 1n) / 2n, HEXLEN = 256;
   const cr = (typeof crypto !== 'undefined' && crypto.getRandomValues) ? crypto : require('crypto').webcrypto;
 
   function modpow(b, e, m) { let r = 1n; b %= m; while (e > 0n) { if (e & 1n) r = r * b % m; e >>= 1n; b = b * b % m; } return r; }
@@ -13,6 +13,7 @@
     let x = 0n; for (const v of a) x = (x << 8n) | BigInt(v); return x % n;
   }
   function genKey() { for (;;) { let k = rndBelow(P - 4n) + 3n; if (!(k & 1n)) k += 1n; if (k < P - 1n && k % Q !== 0n && gcd(k, P - 1n) === 1n) return k; } }
+  function make(N) {
   const enc = (x, k) => modpow(x, k, P);
   const dec = (x, k) => modpow(x, inv(k, P - 1n), P);
   const plain = i => BigInt(i + 2) ** 2n % P;           // 平方：全部落在同一類，不洩漏奇偶
@@ -49,6 +50,8 @@
     for (let j = 0; j < N; j++) { const id = open(C, j, KA[j], KB[j]); if (id < 0 || seen.has(id)) return false; seen.add(id); }
     return seen.size === N;
   }
-  const api = {Player, open, audit, N};
+    return {Player, open, audit, N};
+  }
+  const api = make(32); api.make = make;
   if (typeof module !== 'undefined') module.exports = api; else root.MP = api;
 })(this);

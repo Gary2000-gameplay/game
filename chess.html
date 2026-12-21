@@ -1,0 +1,2884 @@
+<!doctype html><html><head><meta charset="utf8"></head><body>
+<!-- © 2026 Gary2000. All rights reserved. -->
+<title>大招版象棋 2.0</title>
+<style>
+  :root { color-scheme: dark;
+    --bg: #1a1d23; --panel: #242830; --border: #3a404c;
+    --red: #e74c3c; --red-dark: #c0392b; --black: #b9c3ce; --black-dark: #1b1e24; --redbody:#e74c3c; --blackbody:#2a2d34;
+    --gold: #f1c40f; --text: #ecf0f1; --muted: #95a5a6;
+    --cell: #2c313c; --cell-alt: #353b48; --highlight: #27ae60; --stun: #9b59b6;
+    --sz: min(64px, calc((100vw - 56px) / var(--cols, 8)));
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center; padding: 12px;
+  }
+  h1 {
+    font-size: 1.6rem; margin-bottom: 8px;
+    background: linear-gradient(90deg, var(--red), var(--gold));
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .top-bar { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; margin-bottom: 12px; width: 100%; max-width: 900px; }
+  .info-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 10px 18px; min-width: 130px; text-align: center; position: relative;
+    transition: box-shadow .2s;
+  }
+  .info-card.active { box-shadow: 0 0 0 2px var(--gold); }
+  .info-card .label { font-size: .75rem; color: var(--muted); }
+  .info-card .value { font-size: 1.7rem; font-weight: 800; letter-spacing: 1px; }
+  .info-card.red .value { color: var(--red); }
+  .info-card.black .value { color: var(--black); }
+  .info-card.gold .value { color: var(--gold); }
+  .info-card .sub { font-size: .7rem; color: var(--stun); min-height: 1em; }
+  .board-wrap { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; align-items: flex-start; }
+  .board {
+    display: grid; grid-template-columns: repeat(var(--cols, 8), var(--sz)); grid-template-rows: repeat(var(--rows, 4), var(--sz));
+    gap: 3px; background: var(--border); padding: 6px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.4);
+  }
+  .cell {
+    width: var(--sz); height: var(--sz); background: var(--cell); border-radius: 8px;
+    display: flex; align-items: center; justify-content: center; cursor: pointer; position: relative;
+    transition: background .15s;
+  }
+  .cell.alt { background: var(--cell-alt); }
+  .cell.highlight { background: rgba(39,174,96,.45) !important; box-shadow: inset 0 0 0 2px var(--highlight); }
+  .cell.selected { background: rgba(241,196,15,.35) !important; box-shadow: inset 0 0 0 2px var(--gold); }
+  .cell.target { background: rgba(231,76,60,.4) !important; box-shadow: inset 0 0 0 2px var(--red); }
+  .cell.stun-mark::after { content: "眩"; position: absolute; top: 2px; left: 3px; font-size: 11px; color: #d7a8ff; font-weight: bold; }
+  .piece {
+    width: calc(var(--sz) * .82); height: calc(var(--sz) * .82); border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: calc(var(--sz) * .36); font-weight: 700; box-shadow: 0 3px 8px rgba(0,0,0,.35);
+    user-select: none; transition: transform .15s, box-shadow .15s; position: relative;
+  }
+  .piece:hover { transform: scale(1.08); }
+  .piece.red { background: linear-gradient(145deg, #ff6b5b, var(--red-dark)); color: #fff; border: 2px solid #ff8a7a; }
+  .piece.black { background: linear-gradient(145deg, #4d535d, #16181d); color: #f1f3f5; border: 2px solid #8e96a1; }
+  .piece.face-down { background: linear-gradient(145deg, #8a9399, #5a646b); color: #d0d5d8; border: 2px solid #a0a8ae; }
+  .piece.face-down:hover { box-shadow: 0 0 12px rgba(241,196,15,.5); transform: scale(1.1); }
+  .piece.stunned { opacity: .6; filter: grayscale(.5); }
+  .piece.limit { box-shadow: 0 0 0 2px var(--stun), 0 0 14px 3px rgba(155,89,182,.8); }
+  .tbadge { position:absolute; top:-6px; right:-6px; min-width:18px; height:18px; padding:0 4px; border-radius:9px; background:var(--gold); color:#222; font-size:12px; font-weight:800; display:flex; align-items:center; justify-content:center; border:2px solid var(--bg); box-shadow:0 1px 4px rgba(0,0,0,.5); }
+  .piece.flipping { animation: flipReveal .45s ease-out; }
+  @keyframes flipReveal {
+    0% { transform: scaleX(1); } 40%,60% { transform: scaleX(.05); opacity: .6; } 100% { transform: scaleX(1); opacity: 1; }
+  }
+  .float-plus {
+    position: absolute; left: 50%; top: 15%; font-size: 18px; font-weight: 800; color: var(--gold);
+    pointer-events: none; animation: floatUp .9s ease-out forwards; z-index: 20; text-shadow: 0 0 6px #000;
+  }
+  @keyframes floatUp { 0% { opacity: 1; transform: translate(-50%,0) scale(1); } 100% { opacity: 0; transform: translate(-50%,-40px) scale(1.3); } }
+  .side-panel { width: min(230px, 100%); display: flex; flex-direction: column; gap: 10px; }
+  .panel-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+  .panel-box h3 { font-size: .9rem; margin-bottom: 8px; color: var(--gold); }
+  .btn {
+    display: block; width: 100%; padding: 9px; margin: 4px 0; border: none; border-radius: 8px;
+    font-size: .9rem; font-weight: 600; cursor: pointer; transition: background .15s, transform .1s;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn-primary { background: var(--highlight); color: #fff; } .btn-primary:hover { background: #219a52; }
+  .btn-danger { background: var(--red); color: #fff; } .btn-danger:hover { background: var(--red-dark); }
+  .btn-gold { background: var(--gold); color: #222; } .btn-gold:hover { background: #d4ac0d; }
+  .btn-secondary { background: #4a5568; color: #fff; } .btn-secondary:hover { background: #5a6578; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; transform: none; }
+  .btn.on { outline: 3px solid #fff; }
+  .log { max-height: 180px; overflow-y: auto; font-size: .8rem; line-height: 1.4; color: var(--muted); }
+  .log div { margin-bottom: 3px; }
+  .mode-badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: .8rem; font-weight: 700; }
+  .mode-normal { background: #4a5568; } .mode-limit { background: var(--stun); }
+  .status-msg { margin-top: 10px; padding: 8px 14px; background: var(--panel); border-radius: 8px; font-size: .95rem; text-align: center; min-height: 36px; max-width: 900px; }
+  .captured { display: flex; flex-wrap: wrap; gap: 4px; min-height: 30px; }
+  .captured .mini { width: 28px; height: 28px; border-radius: 50%; font-size: 13px; display: flex; align-items: center; justify-content: center; font-weight: 700; color: #fff; }
+  .sk { font-size: .78rem; line-height: 1.45; margin-top: 5px; color: var(--muted); }
+  .sk b { color: var(--text); } .sk.cur { color: var(--text); background: rgba(241,196,15,.12); border-radius: 4px; padding: 1px 3px; }
+  .help-toggle { position: fixed; bottom: 12px; right: 12px; width: 42px; height: 42px; border-radius: 50%; background: var(--gold); color: #222; border: none; font-size: 1.2rem; font-weight: bold; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,.3); }
+  .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.7); z-index: 100; align-items: center; justify-content: center; padding: 12px; }
+  .modal.show { display: flex; }
+  .modal-content { background: var(--panel); border-radius: 16px; padding: 20px; max-width: 600px; max-height: 85vh; overflow-y: auto; border: 1px solid var(--border); }
+  .modal-content h2 { margin-bottom: 12px; color: var(--gold); }
+  .modal-content p, .modal-content li { font-size: .88rem; line-height: 1.5; margin-bottom: 6px; }
+  .skill-list { list-style: none; } .skill-list li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+
+  /* ===== 3D 立體 ===== */
+  :root { --tilt: 48deg; }
+  .tiltlab { display:block; font-size:.8rem; color:var(--muted); margin-top:6px; }
+  .tiltlab input { width:100%; }
+  .stage { perspective: 1100px; perspective-origin: 50% 20%; padding: 80px 14px 26px; position: relative; }
+  .stage.shake { animation: shake .45s; }
+  .stage.shake-big { animation: shakeBig .7s; }
+  @keyframes shake { 0%,100%{transform:translate(0)} 20%{transform:translate(-5px,2px)} 40%{transform:translate(5px,-2px)} 60%{transform:translate(-3px,1px)} 80%{transform:translate(3px,-1px)} }
+  @keyframes shakeBig { 0%,100%{transform:translate(0) rotate(0)} 10%{transform:translate(-12px,5px) rotate(-.6deg)} 25%{transform:translate(11px,-5px) rotate(.6deg)} 45%{transform:translate(-8px,3px)} 65%{transform:translate(6px,-3px)} 85%{transform:translate(-3px,1px)} }
+  .board { transform: rotateX(var(--tilt)); transform-style: preserve-3d; position: relative;
+    background: linear-gradient(145deg,#6b4f36,#4b3724); border-radius: 12px; box-shadow: none; }
+  .board::before { content:""; position:absolute; inset:-9px; background:#241a11; border-radius:18px;
+    transform: translateZ(-18px); box-shadow: 0 40px 60px rgba(0,0,0,.7); }
+  .cell { transform-style: preserve-3d; background: #d2ac72; box-shadow: inset 0 2px 0 rgba(255,255,255,.35), 0 3px 0 #8d6a3c; }
+  .cell.alt { background: #bb9158; }
+  .cell.highlight { background: rgba(39,174,96,.75) !important; }
+  .cell.target { background: rgba(231,76,60,.75) !important; }
+  .cell.selected { background: rgba(241,196,15,.7) !important; }
+  .cell.stun-mark::after { left: 3px; right: auto; z-index: 2; }
+  .pc { position:absolute; inset:0; transform-style: preserve-3d; pointer-events:none; }
+  .lift { position:absolute; left:50%; top:50%; width:0; height:0; transform-style: preserve-3d; transition: transform .15s; }
+  .cell.selected .lift { transform: translateZ(18px); }
+  .bodywrap { position:absolute; width:calc(var(--sz)*.82); height:calc(var(--sz)*.82);
+    left:calc(var(--sz)*-.41); top:calc(var(--sz)*-.41);
+    transform: translateZ(calc((var(--sz)*.41 + 10px) * sin(var(--tilt)))) rotateX(calc(-1 * var(--tilt)));
+    pointer-events:none; }
+  .bodywrap .piece { width:100%; height:100%; pointer-events:auto; isolation:isolate; font-size:calc(var(--sz)*.4); text-shadow:0 2px 0 rgba(0,0,0,.35); }
+  .piece.red { box-shadow: 0 6px 0 #8e2a20, inset 0 2px 3px rgba(255,255,255,.3), inset 0 -4px 6px rgba(0,0,0,.3); }
+  .piece.black { box-shadow: 0 6px 0 #07080a, inset 0 2px 3px rgba(255,255,255,.28), inset 0 -4px 6px rgba(0,0,0,.4); }
+  .piece.face-down { box-shadow: 0 6px 0 #3d464c, inset 0 2px 3px rgba(255,255,255,.25); }
+  .shadow { position:absolute; left:50%; top:50%; width:calc(var(--sz)*.85); height:calc(var(--sz)*.85);
+    margin:calc(var(--sz)*-.425) 0 0 calc(var(--sz)*-.425); border-radius:50%;
+    background: radial-gradient(rgba(0,0,0,.6),rgba(0,0,0,.3) 45%,transparent 72%); transform: translateZ(1px) translateY(calc(var(--sz)*.12*sin(var(--tilt)))) scale(.8); }
+  .tbadge { position:absolute; top:-7px; right:-7px; min-width:20px; height:20px; padding:0 5px; border-radius:10px;
+    background:var(--gold); color:#222; font-size:13px; font-weight:800; display:flex; align-items:center; justify-content:center;
+    border:2px solid #2b2013; box-shadow:0 2px 4px rgba(0,0,0,.5); text-shadow:none; }
+  .pips { position:absolute; left:50%; bottom:-14px; transform:translateX(-50%); display:flex; gap:3px; }
+  .pips i { width:8px; height:8px; border-radius:50%; background:#2b2f38; border:1px solid #000; }
+  .pips i.on { background:#ffd23f; box-shadow:0 0 6px #ffd23f; }
+  .piece.ready { animation: ready 1s ease-in-out infinite; }
+  @keyframes ready { 0%,100%{ filter:brightness(1) } 50%{ filter:brightness(1.3) drop-shadow(0 0 8px #ffd23f) } }
+  /* 眩暈：頭上轉圈的星星 */
+  .stars { position:absolute; left:50%; top:-20px; width:0; height:0; transform:scaleY(.4); pointer-events:none; }
+  .stars i { position:absolute; left:-7px; top:-9px; font-style:normal; font-size:20px; color:#ffe066; text-shadow:0 0 8px #ffb800, 0 1px 0 #7a4a00;
+    animation: orbit 1s linear infinite; }
+  .stars i:nth-child(2) { animation-delay:-.33s } .stars i:nth-child(3) { animation-delay:-.66s }
+  @keyframes orbit { from{ transform:rotate(0) translateX(22px) rotate(0) } to{ transform:rotate(360deg) translateX(22px) rotate(-360deg) } }
+  .piece.stunned { animation: dizzy 1.4s ease-in-out infinite; filter: grayscale(.35) hue-rotate(-12deg) brightness(.9); opacity:.92; }
+  @keyframes dizzy { 0%,100%{ transform:rotate(-5deg) } 50%{ transform:rotate(5deg) } }
+  /* 極限威能（荒野亂鬥「超級充能」風）：彩虹光環、火花、地面能量圈 */
+  .piece.limit { animation: hyper .8s ease-in-out infinite alternate; box-shadow: 0 6px 0 #5b1f8f, 0 0 0 3px #ff7bf3, 0 0 18px 6px #b44cff, 0 0 34px 12px rgba(39,225,255,.45), inset 0 3px 5px rgba(255,255,255,.55);
+    border-color:#fff !important; }
+  @keyframes hyper { from{ transform:scale(1.04) } to{ transform:scale(1.14) } }
+  @keyframes spin { to{ transform:rotate(360deg) } }
+  @keyframes shine { from{ background-position:250% 0 } to{ background-position:-150% 0 } }
+  .flames { position:absolute; left:0; right:0; bottom:20%; height:0; pointer-events:none; }
+  .flames i { position:absolute; bottom:0; width:7px; height:12px; border-radius:50% 50% 50% 50% / 70% 70% 30% 30%;
+    background: linear-gradient(#fff,#ff7bf3 50%,#8a3cff); opacity:0; animation: rise 1.1s ease-out infinite; filter:blur(.5px); }
+  .flames i:nth-child(1){ left:8%; animation-delay:0s } .flames i:nth-child(2){ left:30%; animation-delay:.25s }
+  .flames i:nth-child(3){ left:52%; animation-delay:.5s } .flames i:nth-child(4){ left:72%; animation-delay:.15s } .flames i:nth-child(5){ left:88%; animation-delay:.7s }
+  @keyframes rise { 0%{ opacity:0; transform:translateY(8px) scale(.6) } 20%{ opacity:1 } 100%{ opacity:0; transform:translateY(-46px) scale(1.1) } }
+  .aura { position:absolute; left:50%; top:50%; width:calc(var(--sz)*1.12); height:calc(var(--sz)*1.12);
+    margin:calc(var(--sz)*-.56) 0 0 calc(var(--sz)*-.56); border-radius:50%; border:3px dashed #e08bff;
+    box-shadow:0 0 14px #b44cff, inset 0 0 14px #b44cff; animation: spinZ 2.4s linear infinite; }
+  @keyframes spinZ { from{ transform:translateZ(2px) rotate(0) } to{ transform:translateZ(2px) rotate(360deg) } }
+  /* 特效層 */
+  .fxring { position:absolute; left:50%; top:50%; border-radius:50%; pointer-events:none; transform:translateZ(4px); }
+  .dust { position:absolute; left:50%; top:50%; width:calc(var(--sz)*.9); height:calc(var(--sz)*.9); margin:calc(var(--sz)*-.45) 0 0 calc(var(--sz)*-.45);
+    border-radius:50%; border:3px solid rgba(255,240,210,.8); pointer-events:none; transform:translateZ(3px); }
+  .fxup { position:absolute; left:50%; top:50%; width:0; height:0; pointer-events:none; z-index:30;
+    transform: translateZ(26px) rotateX(calc(-1 * var(--tilt))); }
+  .spark { position:absolute; left:-4px; top:-4px; width:8px; height:8px; border-radius:50%; box-shadow:0 0 8px currentColor; }
+  .flash { position:fixed; inset:0; pointer-events:none; opacity:0; z-index:150; }
+  .flash.limit { background: radial-gradient(circle at 50% 45%, rgba(255,255,255,.9), rgba(190,80,255,.55) 40%, rgba(50,0,100,.7)); }
+  .flash.stun { background: radial-gradient(circle at 50% 50%, rgba(210,150,255,.55), transparent 65%); }
+  .banner { position:fixed; left:0; right:0; top:20%; text-align:center; pointer-events:none; opacity:0; z-index:200; }
+  .banner .bt { display:inline-block; font-weight:900; font-style:italic; letter-spacing:4px; }
+  .banner .bs { margin-top:4px; font-size:1.1rem; font-weight:700; color:#fff; text-shadow:0 2px 6px #000; }
+  .banner.ult .bt { font-size:clamp(1.8rem,6vw,2.8rem); color:#ffe066; text-shadow:0 3px 0 #7a4a00, 0 0 16px rgba(255,190,0,.9); }
+  .banner.limit .bt { font-size:clamp(2.4rem,9vw,4.6rem); background:linear-gradient(180deg,#fffbb0,#ffd23f 45%,#ff5bd6);
+    -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+    filter: drop-shadow(0 5px 0 #3a0a66) drop-shadow(0 0 20px #c04bff); }
+  .banner.win .bt { font-size:clamp(2.6rem,10vw,5rem); background:linear-gradient(180deg,#fffbb0,#ffd23f 50%,#ff9d00); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; filter:drop-shadow(0 5px 0 #7a4a00) drop-shadow(0 0 22px #ffd23f); }
+  .banner.lose .bt { font-size:clamp(2.6rem,10vw,5rem); color:#8896a6; text-shadow:0 5px 0 #1a2028, 0 0 20px #000; filter:grayscale(.6); }
+  .banner.draw .bt { font-size:clamp(2rem,8vw,3.6rem); color:#ecf0f1; text-shadow:0 4px 0 #3a404c; }
+  .banner.win, .banner.lose, .banner.draw { animation:none; }
+  .flash.win { background:radial-gradient(circle at 50% 40%, rgba(255,240,150,.8), transparent 65%); }
+  .flash.lose { background:radial-gradient(circle, rgba(0,0,0,.2), rgba(10,0,20,.85)); }
+  .confetti { position:fixed; top:0; width:9px; height:14px; z-index:180; pointer-events:none; border-radius:2px; }
+  .drop { position:fixed; top:0; width:2px; height:26px; background:linear-gradient(transparent,#7fa6d9); z-index:180; pointer-events:none; }
+  .stepchip { position:absolute; left:50%; top:-22px; transform:translateX(-50%); white-space:nowrap; padding:1px 7px; border-radius:9px;
+    background:#7b3fe4; color:#fff; font-size:12px; font-weight:800; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,.5); text-shadow:none; z-index:5; }
+  .aura.gold { border-color:#ffd23f; box-shadow:0 0 18px 4px #ffc400, inset 0 0 18px #ffc400; width:calc(var(--sz)*1.25); height:calc(var(--sz)*1.25); margin:calc(var(--sz)*-.625) 0 0 calc(var(--sz)*-.625); border-style:solid; }
+  .piece.limit.gen { box-shadow: 0 6px 0 #8a6a00, 0 0 0 3px #ffe066, 0 0 20px 8px #ffc400, 0 0 40px 14px rgba(255,210,63,.5), inset 0 3px 5px rgba(255,255,255,.6); }
+  .trail { position:absolute; left:50%; top:50%; height:16px; margin-top:-8px; transform-origin:0 50%; pointer-events:none; border-radius:8px;
+    background:linear-gradient(to right, rgba(210,130,255,.95), rgba(150,70,255,.55) 55%, transparent); box-shadow:0 0 16px #b44cff; }
+  .spike { position:absolute; left:-12px; top:-52px; width:24px; height:52px; transform-origin:50% 100%;
+    clip-path:polygon(50% 0,100% 100%,0 100%); background:linear-gradient(#fff,#d9a3ff 40%,#7b3fe4); filter:drop-shadow(0 0 6px #b44cff); }
+  .dagger { position:absolute; left:50%; top:50%; width:64px; height:12px; margin:-6px 0 0 -10px; pointer-events:none; transform-origin:20% 50%;
+    background:linear-gradient(to right, rgba(180,76,255,0), rgba(205,130,255,.95) 55%, #fff); clip-path:polygon(0 30%,72% 30%,100% 50%,72% 70%,0 70%); filter:drop-shadow(0 0 5px #b44cff); }
+  .gust { position:absolute; left:50%; top:50%; width:40px; height:40px; margin:-20px 0 0 -20px; border-radius:50%; pointer-events:none;
+    border:5px solid transparent; border-top-color:rgba(235,250,255,.95); border-right-color:rgba(160,225,255,.65); border-bottom-color:rgba(160,225,255,.2); filter:drop-shadow(0 0 6px #9fe8ff); }
+  .pillar { position:absolute; left:-22px; top:-230px; width:44px; height:230px; transform-origin:50% 100%;
+    background:linear-gradient(to top, rgba(255,255,255,.95), rgba(255,255,255,.45) 40%, transparent); filter:blur(1px); }
+  .pillar.gold { background:linear-gradient(to top, rgba(255,240,150,.98), rgba(255,200,40,.55) 45%, transparent); filter:drop-shadow(0 0 10px #ffc400); }
+  .kunai { position:absolute; left:50%; top:50%; width:44px; height:10px; margin:-5px 0 0 -8px; pointer-events:none; transform-origin:20% 50%;
+    background:linear-gradient(to right,#3a2a66,#cfc3ff 40%,#fff); clip-path:polygon(0 20%,12% 50%,0 80%,70% 65%,100% 50%,70% 35%); filter:drop-shadow(0 0 5px #8f6bff); }
+  .kmark { position:absolute; left:-18px; top:-44px; width:36px; text-align:center; font-size:34px; font-weight:900; color:#ff4d6d; text-shadow:0 0 10px #ff4d6d, 0 2px 0 #4a0010; }
+  .slash { position:absolute; left:50%; top:50%; border-radius:50%; pointer-events:none; box-sizing:border-box;
+    border:9px solid transparent; border-top-color:rgba(255,235,246,.95); border-right-color:rgba(255,170,215,.55);
+    filter:drop-shadow(0 0 8px #ff9ccf); }
+  .trail.plain { background:linear-gradient(to right, rgba(255,255,255,.95), rgba(190,225,255,.5) 55%, transparent); box-shadow:0 0 12px #bfe3ff; }
+  .cell.water, .cell.water.alt { background: linear-gradient(135deg,#3f8fcf,#2a6fae); box-shadow: inset 0 2px 0 rgba(255,255,255,.35), 0 3px 0 #1b4f80; }
+  .cell.water::before { content:"～"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:rgba(255,255,255,.35); font-size:calc(var(--sz)*.4); pointer-events:none; }
+  @media (max-width: 900px) { .stage { order: -1; } }
+  .turn-banner { padding:10px 26px; border-radius:30px; font-size:1.35rem; font-weight:800; letter-spacing:.06em; margin:0 0 12px; border:3px solid var(--border); background:var(--panel); color:var(--text); text-align:center; transition:all .2s; }
+  .turn-banner.red { background:linear-gradient(135deg,#7a1f17,#c0392b); border-color:#ff8a7a; box-shadow:0 0 18px rgba(231,76,60,.6); }
+  .turn-banner.black { background:linear-gradient(135deg,#0e1013,#3b4250); border-color:#b9c3ce; box-shadow:0 0 18px rgba(185,195,206,.45); }
+  .turn-banner.thinking { animation:tbpulse 1s ease-in-out infinite alternate; }
+  .turn-banner.done { opacity:.85; }
+  @keyframes tbpulse { from{ filter:brightness(1) } to{ filter:brightness(1.35) } }
+  .rchip { display:inline-flex; align-items:center; gap:3px; padding:3px 8px; border-radius:14px; color:#fff; font-weight:700; font-size:14px; border:1px solid #8e96a1; }
+  .rchip b { font-size:12px; background:rgba(0,0,0,.35); border-radius:9px; padding:0 6px; }
+  .rchip.gone { opacity:.28; text-decoration:line-through; }
+  .cell.fog { background:#5a6070 !important; box-shadow: inset 0 0 0 100px rgba(8,12,24,.5), 0 3px 0 #1d2230 !important; }
+  .piece.clone { opacity:.62; outline:2px dashed #9fe8ff; outline-offset:2px; }
+  .cell.fog.highlight { background:#2f7d52 !important; box-shadow: inset 0 0 0 3px #4be08a, inset 0 0 0 100px rgba(8,12,24,.12), 0 3px 0 #1d2230 !important; }
+  .cell.fog.target { background:#9b3b34 !important; box-shadow: inset 0 0 0 3px #ff6b5b, inset 0 0 0 100px rgba(8,12,24,.12), 0 3px 0 #1d2230 !important; }
+  .cell.fog.selected { background:#8a7420 !important; box-shadow: inset 0 0 0 3px #ffd23f, 0 3px 0 #1d2230 !important; }
+  .cell.canflip { outline:3px dashed #7CFC9A; outline-offset:-4px; }
+  .cell.canflip::after { content:'可翻'; position:absolute; right:2px; bottom:1px; font-size:11px; font-weight:800; color:#7CFC9A; text-shadow:0 1px 2px #000; }
+  .cell.path-from { outline:3px dashed #ffd23f; outline-offset:-3px; }
+  .cell.path-mid, .cell.path-to { outline:3px solid #ffd23f; outline-offset:-3px; box-shadow: inset 0 0 22px rgba(255,210,63,.6), 0 3px 0 #8d6a3c; }
+  .view { width:100%; display:flex; flex-direction:column; align-items:center; }
+  .home-sub { color:var(--muted); font-size:14px; margin:4px 0 18px; text-align:center; }
+  .mode-grid { display:flex; flex-wrap:wrap; gap:16px; justify-content:center; width:100%; max-width:780px; }
+  .mode-card { flex:1 1 260px; max-width:360px; text-align:left; background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:16px; padding:18px 20px; cursor:pointer; font:inherit; transition:transform .12s, box-shadow .12s; }
+  .mode-card:hover { transform:translateY(-3px); box-shadow:0 8px 22px rgba(0,0,0,.45); }
+  .mode-card .mt { font-size:1.3rem; font-weight:800; color:var(--gold); }
+  .mode-card .ms { font-size:.85rem; color:#7fc4ff; margin-top:2px; font-weight:700; }
+  .mode-card .md { font-size:.86rem; line-height:1.55; color:var(--muted); margin-top:8px; }
+  .mode-card.water { border-color:#2a6fae; background:linear-gradient(160deg,#1f3a56,var(--panel)); }
+  .mode-card.soon { cursor:default; opacity:.55; border-style:dashed; }
+  .mode-card.soon:hover { transform:none; box-shadow:none; }
+  .menu { width:min(360px,100%); display:flex; flex-direction:column; gap:10px; margin-top:6px; }
+  .menu .btn { padding:13px; font-size:1rem; margin:0; }
+  .lvls { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .lvls .btn { padding:10px; font-size:.92rem; }
+  .menu .note { font-size:.8rem; color:var(--muted); line-height:1.5; text-align:center; }
+  .coin-ov { position:fixed; inset:0; z-index:999; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px; background:rgba(10,12,16,.78); perspective:800px; }
+  .coin { position:relative; width:130px; height:130px; transform-style:preserve-3d; }
+  .cface { position:absolute; inset:0; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:64px; font-weight:700; backface-visibility:hidden; border:6px solid var(--gold); background:var(--panel); }
+  .cf1 { color:var(--red); }
+  .cf2 { color:var(--black); transform:rotateY(180deg); }
+  .coin-msg { color:var(--text); font-size:22px; letter-spacing:.08em; }
+</style>
+</head>
+<body>
+  <div id="homeView" class="view">
+    <h1>大招版象棋 2.0</h1>
+    <div style="text-align:center;color:var(--muted);font-size:13px;margin:-6px 0 6px">創作者：Gary2000　© 2026 保留所有權利</div>
+    <div class="home-sub">選擇遊戲模式</div>
+    <div class="mode-grid">
+      <button class="mode-card" data-mode="normal"><div class="mt">一般大招版</div><div class="md">4×8 暗棋，吃子累積天賦，用天賦放大招、開極限威能。</div></button>
+      <button class="mode-card water" data-mode="water"><div class="mt">水上輕功飄</div><div class="ms">岌岌可危</div><div class="md">兩條河把棋盤切成四區（共 45 格），河每局位置不同。棋子可以走上水，但在水上遇到眩暈、殺、被吃就會立刻死亡。</div></button>
+      <button class="mode-card" data-mode="guard"><div class="mt">護帥戰</div><div class="md">只要帥或將被吃就輸，其他棋都可以犧牲。保護自己的帥、獵殺對方的帥。</div></button>
+      <button class="mode-card" data-mode="fog" style="border-color:#6b5b95"><div class="mt">迷霧模式</div><div class="md">敵方明棋只有在你棋子周圍一格才看得見，對手路徑會標示出來。只能對戰 AI。</div></button>
+      <div class="mode-card soon"><div class="mt">更多模式</div><div class="md">敬請期待…</div></div>
+    </div>
+  </div>
+
+  <div id="modeView" class="view" style="display:none">
+    <h1 id="modeTitle">大招版象棋</h1>
+    <div class="home-sub" id="modeDesc"></div>
+    <div class="menu">
+      <button class="btn btn-gold" id="mRules">遊戲規則</button>
+      <button class="btn btn-primary" id="m2P">雙人模式</button>
+      <button class="btn btn-primary" id="mAI">對戰 AI</button>
+      <div class="lvls" id="aiPick" style="display:none">
+        <button class="btn btn-secondary" data-lv="1">簡單</button>
+        <button class="btn btn-secondary" data-lv="2">中等</button>
+        <button class="btn btn-secondary" data-lv="3">困難</button>
+        <button class="btn btn-secondary" data-lv="4">最難</button>
+        <button class="btn btn-gold" data-lv="5" style="grid-column:1/3">Claude（親自下）</button>
+      </div>
+      <button class="btn btn-primary" id="mOnline">線上對戰（房間碼）</button>
+      <div class="note" id="onlineNote" style="display:none">
+        <div id="olMsg">連線中…</div>
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn btn-primary" id="olCreate" disabled>建立房間</button>
+          <input id="olCode" maxlength="4" inputmode="numeric" placeholder="房間碼" style="width:96px;padding:8px;border-radius:8px;border:1px solid #555;background:#0d0f13;color:#fff;font-size:1rem;text-align:center">
+          <button class="btn btn-secondary" id="olJoin" disabled>加入</button>
+        </div>
+      </div>
+      <button class="btn btn-danger" id="mBack">← 返回首頁</button>
+    </div>
+  </div>
+
+  <div id="gameView" class="view" style="display:none">
+  <h1 id="gameTitle">大招版象棋</h1>
+  <div style="text-align:center;color:var(--muted);font-size:13px;margin:-6px 0 10px">創作者：Gary2000　© 2026 保留所有權利</div>
+
+  <div class="turn-banner" id="turnBanner">—</div>
+  <div class="top-bar">
+    <div class="info-card red" id="cardRed">
+      <div class="label">紅方天賦點(合計)</div><div class="value" id="redTalent">0</div><div class="sub" id="redSub"></div>
+    </div>
+    <div class="info-card">
+      <div class="label">目前回合</div><div class="value" id="turnDisplay">—</div>
+    </div>
+    <div class="info-card black" id="cardBlack">
+      <div class="label">黑方天賦點(合計)</div><div class="value" id="blackTalent">0</div><div class="sub" id="blackSub"></div>
+    </div>
+    <div class="info-card gold">
+      <div class="label">模式</div><div class="value" id="modeDisplay"><span class="mode-badge mode-normal">一般</span></div>
+    </div>
+  </div>
+
+  <div class="board-wrap">
+    <div class="side-panel">
+      <div class="panel-box">
+        <h3>操作</h3>
+        <button class="btn btn-primary" id="btnNew" style="display:none">新遊戲</button>
+        <button class="btn btn-secondary" id="btnVsAI" style="display:none">對戰 AI</button>
+        <button class="btn btn-secondary" id="btn2P" style="display:none">雙人模式</button>
+        <button class="btn btn-danger" id="btnBack">← 返回模式選單</button>
+        <button class="btn btn-gold" id="btnUlt" disabled>使用大招 (1點)</button>
+        <button class="btn btn-danger" id="btnLimit" disabled>極限威能 (3點)</button>
+        <button class="btn btn-primary" id="btnEnd" disabled>結束回合</button>
+        <button class="btn btn-secondary" id="btnCancel">取消選擇</button>
+        <label class="tiltlab" style="display:none">AI 難度 <select id="aiLevel" style="width:100%;padding:5px;border-radius:6px;background:#4a5568;color:#fff;border:none"><option value="1">簡單</option><option value="2">中等</option><option value="3">困難</option><option value="4">最難</option><option value="5">Claude（親自下）</option></select></label>
+        <label class="tiltlab">視角 <input type="range" id="tilt" min="0" max="68" value="48"></label>
+      </div>
+      <div class="panel-box"><h3 id="redRemTitle">紅方剩餘</h3><div class="captured" id="redCaptured"></div></div>
+      <div class="panel-box"><h3 id="blackRemTitle">黑方剩餘</h3><div class="captured" id="blackCaptured"></div></div>
+    </div>
+
+    <div class="stage" id="stage"><div class="board" id="board"></div></div>
+
+    <div class="side-panel">
+      <div class="panel-box"><h3>狀態</h3><div id="statusExtra" style="font-size:.85rem;line-height:1.5;"></div></div>
+      <div class="panel-box" id="recPanel" style="display:none"><h3>對戰紀錄（遊戲結束）</h3><button class="btn btn-secondary" id="btnCopyRec" style="width:100%;margin-bottom:6px">複製完整對局紀錄</button><div class="log" id="log"></div></div>
+    </div>
+  </div>
+
+  <div class="status-msg" id="status">點「新遊戲」開始</div>
+  </div>
+  <button class="help-toggle" id="helpBtn">?</button>
+  <div class="flash" id="flash"></div>
+  <div class="banner" id="banner"></div>
+
+  <div class="modal" id="helpModal">
+    <div class="modal-content">
+      <h2>大招版象棋 規則</h2>
+      <div id="modeRulesExtra"></div>
+      <ul class="skill-list">
+        <li><b>基礎</b>：4×8 暗棋，全部蓋著隨機擺放。先手翻出第一子決定己方顏色。每回合：翻子 或 移動/吃子。階級 將>士>象>車>馬>包>兵，兵可吃將與包（將不可吃兵），包隔一子跳吃不受階級。</li>
+        <li><b>暗吃</b>：移動到暗棋上會先翻開：己方→誤吃，該棋子被移除（不加天賦）；敵方且可吃→吃掉 +1 天賦；敵方較大→自己被吃；雙方都吃不了→彈回原位。</li>
+        <li><b>吃 vs 殺</b>：吃＝落點的棋子被移除（可能吃到隊友）；殺＝其他擊殺方式，會使範圍內暗棋現形，且不會誤殺隊友。只有「吃」到敵人才 +1 天賦（殺不加點），且天賦點記在「動手的那顆棋子」右上角，棋子被吃就一起消失；大招與極限威能都扣該棋子自己的點數。</li>
+        <li><b>大招</b>：花 1 點天賦，選棋後按「使用大招」再選目標（取消不扣點）。</li>
+        <li><b>極限威能</b>：花該棋子 3 點天賦，該棋子持續自己兩個回合，一般技能/大招強化。連動技能中可按「結束回合」提前結束。</li>
+        <li><b>眩暈</b>：九宮格內敵人兩個回合不能移動，並翻開範圍內所有暗棋。</li>
+        <li><b>勝利</b>：吃光對方所有棋子；暗棋都翻完後，若一方永遠吃不到對方任何棋子（沒有可用天賦、一般技能也吃不到），另一方直接獲勝；若長時間無人吃子或雙方都無棋可動，比較剩餘棋力（階級總和＋天賦）。<br>重複走位：同一局面最多出現 3 次，第 4 次的單純移動不能走。</li>
+      </ul>
+      <h2 style="margin-top:14px">各角色技能</h2>
+      <ul class="skill-list" id="skillTable"></ul>
+      <button class="btn btn-primary" onclick="document.getElementById('helpModal').classList.remove('show')">關閉</button>
+    </div>
+  </div>
+
+<script>
+// ==================== Constants ====================
+let ROWS = 4, COLS = 8, gameMode = 'normal', waterR = -1, waterC = -1;
+let ON = { active:false };      // 線上對戰狀態（online.js 會填）
+let RNG = Math.random;          // 線上對戰時改用雙方共同種子產生的亂數
+const isWater = (r, c) => gameMode === 'water' && (r === waterR || c === waterC);
+const MODE_INFO = {
+  normal: { name:'一般大招版', desc:'4×8 暗棋＋天賦大招＋極限威能' },
+  water:  { name:'水上輕功飄', desc:'岌岌可危：兩條河把棋盤切成四區，水上遇眩暈、殺、被吃即死' },
+  guard:  { name:'護帥戰', desc:'帥或將被吃（或被殺）就輸，其他棋可以隨便犧牲' },
+  fog:    { name:'迷霧模式', desc:'敵方明棋只有在你棋子周圍一格才看得見；只能對戰 AI' }
+};
+const GUARD_RULES = '<ul class="skill-list"><li><b>護帥戰・開局</b>：帥和將一開始就是翻開的，位置隨機，但彼此至少隔 2 格（不會相鄰）。其他棋蓋著。</li><li><b>護帥戰・規則</b>：只要你的帥（將）被吃、被殺，立刻輸；先吃掉（殺掉）對方帥（將）的人贏。其他棋子被吃光也不算輸，可以盡量當誘餌、犧牲。</li><li>暗吃到自己的帥（將）也算被吃，會輸。其他規則（暗吃、天賦、大招、極限威能）同一般模式。</li></ul>';
+const FOG_RULES = '<ul class="skill-list"><li><b>迷霧模式・翻棋限制</b>：雙方的第一步都可以翻任何一顆暗棋；之後只能翻「亮區」（自己棋子周圍一格內）的暗棋。</li><li><b>迷霧模式・看不見的事</b>：發生在暗區的吃子、死亡、天賦增加你都看不到，剩餘棋子只統計你親眼看到的死亡；對手的天賦點也顯示「？」。</li><li><b>迷霧模式・規則</b>：你只看得到「自己棋子周圍一格（九宮格）」內的敵方明棋；範圍外的敵棋完全看不到（暗棋永遠看得到，是蓋著的）。電腦也一樣，看不到你沒進入它視野的棋，只會記得它上次看到的位置。</li><li><b>對手的路徑</b>：對手剛走過的路徑會用金色框標示給你；但如果整條路徑都在你的視野外，你就完全看不到。</li><li><b>撞到看不見的敵人</b>：你的移動目標若剛好有你看不見的敵人：吃得掉就吃；吃不掉且對方更大，你的棋被吃；否則彈回、這回合結束。</li><li>因為同一個螢幕會互相偷看，迷霧模式不能雙人，只能對戰 AI。</li></ul>';
+const WATER_RULES = '<ul class="skill-list"><li><b>水上輕功飄・規則</b>：棋盤變成 9 欄×5 列（45 格）。一條橫河與一條直河（位置每局隨機，但一定把棋盤分成四區）穿過棋盤，共 13 格水面；開局 32 顆棋只擺在陸地，水面全空。</li><li><b>走在水上</b>：棋子可以走上水面（單純移動、技能落點都可以）。站在水上的棋子，只要<b>被眩暈、被殺、被吃</b>就立刻死亡（被眩暈不再是暈兩回合，而是直接落水）。</li><li><b>水上被吃不論大小</b>：任何敵方棋子都能吃水上的棋子（階級、兵不能吃的限制全部不算），不過吃完你自己就站在水上了。</li><li>其他規則（暗吃、天賦、大招、極限威能）和一般模式相同。顯示座標仍是 (x,y)，水面也算一格。</li></ul>';
+const MODE_RULES = { normal:'', water:WATER_RULES, guard:GUARD_RULES, fog:FOG_RULES };
+function setupGeometry() {
+  if (gameMode === 'water') { ROWS = 5; COLS = 9; waterR = 1 + Math.floor(RNG()*3); waterC = 1 + Math.floor(RNG()*7); }
+  else { ROWS = 4; COLS = 8; waterR = -1; waterC = -1; }
+  const root = document.documentElement.style;
+  root.setProperty('--cols', COLS); root.setProperty('--rows', ROWS);
+}
+// 水上的棋不論大小都能被吃
+function capAt(att, def, r, c) {
+  if (isWater(r, c)) return !!att && !!def && att.color !== def.color;
+  return canCapture(att, def);
+}
+const RANK = { general:7, advisor:6, elephant:5, chariot:4, horse:3, cannon:2, soldier:1 };
+const SYM = {
+  red:   { general:'帥', advisor:'仕', elephant:'相', chariot:'俥', horse:'傌', cannon:'炮', soldier:'兵' },
+  black: { general:'將', advisor:'士', elephant:'象', chariot:'車', horse:'馬', cannon:'包', soldier:'卒' }
+};
+const NAME = { general:'將', advisor:'士', elephant:'象', chariot:'車', horse:'馬', cannon:'包', soldier:'兵' };
+const COUNT = { general:1, advisor:2, elephant:2, chariot:2, horse:2, cannon:2, soldier:5 };
+const DIRS4 = [[-1,0],[1,0],[0,-1],[0,1]];
+const DIRS8 = DIRS4.concat([[-1,-1],[-1,1],[1,-1],[1,1]]);
+const ULT_COST = 1, LIMIT_COST = 3, LIMIT_TURNS = 2, STUN_TURNS = 2, NOCAP_LIMIT = 20;
+
+// 技能說明（來自規則表）
+const SKILL = {
+  soldier:  { ult:'和一般一樣，但可以吃任何人', ln:'可吃任何人；此兵每回合有2步，吃/殺到敵人再+2步（可疊加）', lu:'分身（大招，花1點天賦）：在九宮格空格召回已死亡的兵（可選位置、數量不超過已死的兵）；分身跟著本體走同樣的方向，分身殺到人本體+2步（分身消失、不加天賦）；本體極限結束分身消失', tr:'無' },
+  horse:    { ult:'直線衝撞，吃掉（不論大小）第一個撞到的人並停在該格；前方沒人則衝到牆邊停下', ln:'可吃任何人；走大盤馬步，殺掉馬腳處的敵人，吃落點的人；吃/殺到敵人可再加一步（可疊加）', lu:'直線衝撞後，接續一次極限威能一般技能', tr:'無' },
+  chariot:  { ult:'直線衝撞任何人：一般技能吃得掉的敵人就吃並停下，否則停在前1格；撞完才眩暈周圍九宮格敵人', ln:'可吃任何人；走大盤車步', lu:'8方向任選，衝到底（碰牆停下），殺掉經過的敵人、吃落點的人', tr:'無' },
+  elephant: { ult:'眩暈周圍九宮格的敵人', ln:'可吃任何人；走大盤象步，殺掉象眼處的敵人，吃落點的人；吃/殺到敵人可再加一步（可疊加）', lu:'跳起震地，殺掉周圍九宮格的敵人（不再眩暈）；不算步數，之後可繼續使用一般技能', tr:'無' },
+  advisor:  { ult:'上下左右跳兩格，吃掉該格敵人（不論大小）', ln:'可吃任何人；斜走一格，以起點和落點為對角圍成正方形，殺掉另外兩個對角點的敵人；吃/殺到敵人可再加一步', lu:'大招跳兩格吃後，再殺掉落點四個斜角的敵人；吃/殺到敵人可再加一步', tr:'無' },
+  general:  { ult:'在周圍九宮格天降一兵，此兵可殺掉該格中「兵的一般技能能吃」的敵人', ln:'無（和一般相同）', lu:'在周圍九宮格天降一兵，可殺掉該格的任何敵人', tr:'免疫兵的攻擊' },
+  cannon:   { ult:'連吃！跳吃後可繼續跳吃；可隨時按「結束回合」自己停下，吃到隊友則強制停下', ln:'跳吃（一般技能）後，殺掉落點周圍九宮格的敵人；單純走一步不會引爆', lu:'跳吃後殺落點周圍九宮格敵人 ＋ 連吃！；單純走一步不會引爆', tr:'無' }
+};
+
+// ==================== State ====================
+let board = [];
+let current = 'red';
+let playerColor = null;
+let vsAI = false;
+let selected = null;        // {r,c}
+let possibleMoves = [];     // action list
+let mode = 'normal';        // 'normal' | 'ult'
+let sess = null;            // 連動中的狀態 {pos, kind:'cannon'|'bonus'|'soldier', steps}
+let logLines = [];
+let gameOver = false;
+let firstFlipDone = false;
+let captured = { red:[], black:[] };
+let floats = [];
+let noCap = 0, passes = 0, lastCapTotal = 0;
+let aiDelay = 700;
+let noAnim = false;   // 測試用：關閉動畫
+let revealDelay = 700;   // 暗吃：先翻開、停一下、再吃
+let busy = false, gameId = 0;
+let fullRec = [], turnNo = 0, initLayout = '';
+let curPath = [], lastPath = null;
+function notePath(fr, to) {
+  if (sim) return;
+  const add = (r,c,k) => { if (!curPath.some(q => q[0]===r && q[1]===c)) curPath.push([r,c,k]); };
+  add(fr.r, fr.c, 'from');
+  const dr = Math.sign(to.r-fr.r), dc = Math.sign(to.c-fr.c), n = Math.max(Math.abs(to.r-fr.r), Math.abs(to.c-fr.c));
+  const straight = fr.r===to.r || fr.c===to.c || Math.abs(to.r-fr.r)===Math.abs(to.c-fr.c);
+  if (straight && n > 1) for (let k=1; k<n; k++) add(fr.r+dr*k, fr.c+dc*k, 'mid');
+  if (n > 0) add(to.r, to.c, 'to');
+}
+const xy = (r, c) => `(${c},${r})`;   // 顯示用座標：(x,y)，x＝橫向欄、y＝縱向列，左上角(0,0)
+const rec = msg => { if (!sim) fullRec.push(msg); };
+const ACT_NAME = { move:'移動', capture:'吃', dark:'暗吃', special:'技能', self:'原地技能' };
+function trueLayoutText() {
+  let o = '　x：' + [...Array(COLS).keys()].join('  ') + '\n';
+  for (let r=0; r<ROWS; r++) { o += 'y' + r + '：'; for (let c=0; c<COLS; c++) o += (board[r][c] ? sym(board[r][c]) : (isWater(r,c) ? '～' : '．')) + (c<COLS-1 ? ' ' : ''); o += '\n'; }
+  return o.trimEnd();
+}
+let aiFirstFlip = false;   // 擲硬幣結果：true＝由對手先翻第一子
+const posSeen = new Map();   // 每個回合結束後出現過的局面（避免來回走動）
+
+// ==================== Helpers ====================
+const $ = id => document.getElementById(id);
+const inBound = (r,c) => r>=0 && r<ROWS && c>=0 && c<COLS;
+const opp = col => col==='red' ? 'black' : 'red';
+const sideName = col => col==='red' ? '紅' : '黑';
+const sym = p => SYM[p.color][p.type];
+const label = p => sideName(p.color) + sym(p);
+const isLimit = p => (p.limit|0) > 0;
+const sideTalent = col => allPieces().filter(p => p.color===col).reduce((s,p) => s + (p.talent|0), 0);
+const sideLimitN = col => allPieces().filter(p => p.color===col && isLimit(p)).length;
+const emptyBoard = () => Array.from({length:ROWS}, () => Array(COLS).fill(null));
+const allPieces = () => board.flat().filter(Boolean);
+
+function syncTop() {
+  const hideT = col => fogOn() && !gameOver && playerColor !== col;
+  $('redTalent').textContent = hideT('red') ? '？' : sideTalent('red');
+  $('blackTalent').textContent = hideT('black') ? '？' : sideTalent('black');
+  $('redSub').textContent = sideLimitN('red') ? `極限威能 ×${sideLimitN('red')}子` : '';
+  $('blackSub').textContent = sideLimitN('black') ? `極限威能 ×${sideLimitN('black')}子` : '';
+  $('cardRed').classList.toggle('active', !gameOver && current==='red');
+  $('cardBlack').classList.toggle('active', !gameOver && current==='black');
+}
+function addLog(msg) {
+  if (sim) return;
+  fullRec.push(String(msg).replace(/<[^>]*>/g, ''));
+  logLines.unshift(msg);
+  if (logLines.length > 60) logLines.pop();
+  $('log').innerHTML = logLines.map(l => `<div>${l}</div>`).join('');
+}
+function setStatus(msg) { $('status').textContent = msg; }
+function updateModeBadge() {
+  $('modeDisplay').innerHTML = sideLimitN(current)
+    ? `<span class="mode-badge mode-limit">極限威能×${sideLimitN(current)}子</span>`
+    : `<span class="mode-badge mode-normal">一般</span>`;
+  $('turnDisplay').textContent = sideName(current) + '方';
+  $('turnDisplay').style.color = current==='red' ? 'var(--red)' : 'var(--black)';
+  syncTop();
+  updateTurnBanner();
+}
+function updateTurnBanner() {
+  const tb = $('turnBanner'); if (!tb) return;
+  let txt, cls = 'turn-banner';
+  if (gameOver) { txt = '遊戲結束'; cls += ' done'; }
+  else if (!firstFlipDone) txt = ON.active ? (ON.role === ON.firstFlipper ? '請你先翻一子決定顏色' : '等對手先翻棋…') : vsAI ? (aiFirstFlip ? '對手先翻棋…' : '請你先翻一子決定顏色') : '請先手翻一子決定顏色';
+  else {
+    cls += ' ' + current;
+    if (vsAI) { const mine = current === playerColor; txt = `▶ 輪到 ${sideName(current)}方　${mine ? '（你）' : '（電腦思考中…）'}`; if (!mine) cls += ' thinking'; }
+    else if (ON.active) txt = `▶ 輪到 ${sideName(current)}方　${current === ON.myColor ? '（你）' : '（對手）'}`;
+    else txt = `▶ 輪到 ${sideName(current)}方`;
+  }
+  tb.className = cls; tb.textContent = txt;
+}
+function humanTurn() { if (ON.active) return ON.humanTurn(); return !gameOver && !busy && (!vsAI || !firstFlipDone || current===playerColor); }
+function selPiece() { return selected ? board[selected.r][selected.c] : null; }
+
+function updateButtons() {
+  const p = selPiece();
+  const ok = humanTurn();
+  const ultBtn = $('btnUlt');
+  ultBtn.disabled = !ok || (!!sess && sess.kind==='cannon') || !p || p.stunned>0 || p.color!==current || (p.talent|0)<ULT_COST || !hasUlt(p);
+  ultBtn.textContent = mode==='ult' ? '取消大招' : `使用大招 (${ULT_COST}點)`;
+  ultBtn.classList.toggle('on', mode==='ult');
+  if (sess && sess.kind === 'summon') {
+    ultBtn.disabled = !ok || !sessActions(sess).some(a => a.summon);
+    ultBtn.textContent = mode === 'sum' ? '改回移動本體' : '繼續召喚分身（免費）';
+    ultBtn.classList.toggle('on', mode === 'sum');
+  }
+  $('btnLimit').disabled = !ok || !!sess || !p || p.color!==current || (p.talent|0)<LIMIT_COST || isLimit(p) || !firstFlipDone;
+  $('btnLimit').textContent = `極限威能 (${LIMIT_COST}點)`;
+  $('btnEnd').disabled = !ok || !sess;
+  $('btnCancel').disabled = !ok || !!sess;
+}
+function showCaptured() {
+  const order = ['general','advisor','elephant','chariot','horse','cannon','soldier'];
+  const src = (fogOn() && !gameOver) ? capturedSeen : captured;
+  const mkc = color => {
+    const gone = {}; src[color].forEach(t => gone[t] = (gone[t]|0) + 1);
+    const alive = {}; if (ON.active) order.forEach(t => { alive[t] = ON.alive(color, t); }); else if (src === captured) allPieces().forEach(q => { if (q.color === color) alive[q.type] = (alive[q.type]|0) + 1; });   // 非迷霧：直接數場上真正還活著的（天降的兵也算在內，不會變負數）
+    let total = 0;
+    const html = order.map(t => { const n = src === captured ? (alive[t]|0) : Math.max(0, COUNT[t] - (gone[t]|0)); total += n;
+      return `<span class="rchip${n ? '' : ' gone'}" style="background:var(--${color}body)">${SYM[color][t]}<b>${n}</b></span>`; }).join('');
+    return { html, total };
+  };
+  const rd = mkc('red'), bk = mkc('black');
+  $('redCaptured').innerHTML = rd.html; $('blackCaptured').innerHTML = bk.html;
+  $('redRemTitle').textContent = `紅方剩餘 ${rd.total} 子`; $('blackRemTitle').textContent = `黑方剩餘 ${bk.total} 子`;
+}
+
+// ==================== Rules ====================
+// 兵攻擊時，極限威能中的將免疫
+// ---- 迷霧模式 ----
+const aiMem = { red:new Map(), black:new Map() };    // 電腦的記憶（紅、黑各一份）：敵方棋子 → 上次看到時的位置與狀態副本
+const fogOn = () => gameMode === 'fog' && vsAI && !!playerColor && firstFlipDone;
+function visionSet(side) {
+  const set = new Set();
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const p = board[r][c];
+    if (!p || !p.faceUp || p.color !== side) continue;
+    for (let dr=-1; dr<=1; dr++) for (let dc=-1; dc<=1; dc++) { const nr=r+dr, nc=c+dc; if (inBound(nr,nc)) set.add(nr*COLS+nc); }
+  }
+  return set;
+}
+// 暫時把 side 看不到的敵方明棋拿掉（mem：加回記憶中的舊位置副本）；回傳還原函式
+function fogHide(side, mem, hideDark) {
+  const vis = visionSet(side), undo = [];
+  const dk = !!hideDark && turnNo >= 2 && vis.size > 0;   // 暗區（視野外）的暗棋也看不到
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const p = board[r][c];
+    if (p && !vis.has(r*COLS+c) && ((p.faceUp && p.color !== side) || (dk && !p.faceUp))) { undo.push([r,c,p]); board[r][c] = null; }
+  }
+  if (mem) for (const m of mem.values()) {
+    if (!vis.has(m.r*COLS+m.c) && !board[m.r][m.c]) { board[m.r][m.c] = m.copy; undo.push([m.r,m.c,null]); }
+  }
+  return () => { for (let i=undo.length-1; i>=0; i--) { const [r,c,p] = undo[i]; board[r][c] = p; } };
+}
+function updateAiMem(side) {
+  const mem = aiMem[side], vis = visionSet(side), alive = new Set();
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const p = board[r][c]; if (!p) continue;
+    alive.add(p);
+    if (p.faceUp && p.color !== side && vis.has(r*COLS+c)) mem.set(p, { r, c, copy: { ...p } });
+  }
+  for (const [p, m] of [...mem]) {
+    if (!alive.has(p)) { mem.delete(p); continue; }
+    if (vis.has(m.r*COLS+m.c) && board[m.r][m.c] !== p) mem.delete(p);
+  }
+}
+function fogAIEnter() {
+  if (!fogOn()) return () => {};
+  updateAiMem(current);
+  return fogHide(current, aiMem[current]);
+}
+// 迷霧模式：前兩步（雙方各第一步）可翻任何暗棋，之後只能翻自己視野（亮區）內的暗棋；自己完全沒有視野時不限制
+function canFlipHere(side, r, c) {
+  if (!fogOn() || turnNo < 2) return true;
+  const v = visionSet(side);
+  return v.size === 0 || v.has(r*COLS + c);
+}
+function darkZone(side, r, c) {
+  if (!fogOn() || turnNo < 2) return false;
+  const v = visionSet(side);
+  return v.size > 0 && !v.has(r*COLS+c);
+}
+function fogView(fn) {
+  if (!fogOn() || current !== playerColor) return fn();   // 電腦自己的回合不套用玩家視野（否則電腦的棋會被藏起來而當掉）
+  const undo = fogHide(playerColor, null, true);
+  try { return fn(); } finally { undo(); }
+}
+// 實際執行前，用真實盤面重新確認這個動作有效；若路上有看不見的敵人，就變成「撞到看不見的敵人」
+function fogResolve(a, ultFlag) {
+  const from = a.from; if (!from || !board[from.r][from.c]) return a;
+  const real = ultFlag ? ultActions(from.r, from.c) : (sess ? sessActions(sess) : moveListFor(from.r, from.c));
+  const m = real.find(x => x.r===a.r && x.c===a.c && x.type===a.type) || (a.type==='move' ? real.find(x => x.r===a.r && x.c===a.c && x.type==='dark') : null);   // 走到看不見的暗棋＝暗吃
+  if (m) return m;
+  // 馬／車的直線衝刺：你看到一路到牆，但暗區裡其實有東西擋住 → 衝到撞上去為止（暗吃或停在前一格），不算失敗
+  const pc = board[from.r][from.c];
+  if (pc && (pc.type === 'horse' || pc.type === 'chariot')) {
+    const dr = Math.sign(a.r-from.r), dc = Math.sign(a.c-from.c);
+    const line = (a.r===from.r || a.c===from.c || Math.abs(a.r-from.r)===Math.abs(a.c-from.c)) && (dr || dc);
+    if (line) {
+      const ray = real.filter(x => x.type !== 'self' && Math.sign(x.r-from.r)===dr && Math.sign(x.c-from.c)===dc && (x.r-from.r)*dc===(x.c-from.c)*dr)
+        .sort((p,q) => Math.max(Math.abs(p.r-from.r),Math.abs(p.c-from.c)) - Math.max(Math.abs(q.r-from.r),Math.abs(q.c-from.c)));
+      if (ray.length) return ray[0];
+    }
+  }
+  return { bump:true, from, r:a.r, c:a.c };
+}
+function fogBump(m) {
+  const from = m.from, p = board[from.r][from.c];
+  let hit = null;
+  const dr = Math.sign(m.r-from.r), dc = Math.sign(m.c-from.c);
+  const straight = m.r===from.r || m.c===from.c || Math.abs(m.r-from.r)===Math.abs(m.c-from.c);
+  if (straight) for (let k=1; ; k++) {
+    const r = from.r+dr*k, c = from.c+dc*k;
+    if (!inBound(r,c)) break;
+    const t = board[r][c];
+    if (t) { if (t.color !== p.color && t.faceUp) hit = {r,c}; break; }
+    if (r===m.r && c===m.c) break;
+  }
+  if (!hit) { const t = board[m.r][m.c]; if (t && t.faceUp && t.color !== p.color) hit = {r:m.r, c:m.c}; }
+  if (!hit) { addLog('行動沒有成功（路上有看不見的變化）'); rec(`▶ ${sideName(p.color)} ${label(p)}${xy(from.r,from.c)} 行動失敗`); notePath(from, from); endTurn(); return; }
+  rec(`▶ ${sideName(p.color)} ${label(p)}${xy(from.r,from.c)}→${xy(hit.r,hit.c)} 撞到看不見的敵人`);
+  addLog(`${label(p)} 撞到看不見的敵人`);
+  if (p.type === 'cannon') addLog('包不能直接吃，彈回');
+  else resolveDark(from.r, from.c, hit.r, hit.c, false);
+  notePath(from, hit);
+  showCaptured(); endTurn();
+}
+function immune(def, atkType) { return atkType==='soldier' && def.type==='general' && isLimit(def); }
+
+function canCapture(att, def) {
+  if (!att || !def || att.color === def.color) return false;
+  if (immune(def, att.type)) return false;
+  if (att.type === 'soldier') return def.type==='soldier' || def.type==='general' || def.type==='cannon';
+  if (att.type === 'general' && def.type === 'soldier') return false;
+  if (att.type === 'cannon') return false; // 包只能跳吃
+  return RANK[att.type] >= RANK[def.type];
+}
+
+// ==================== Primitives ====================
+const capturedSeen = { red:[], black:[] };    // 迷霧模式：你「看見」的死亡
+function sendToGrave(p) {
+  captured[p.color].push(p.type);
+  if (sim) return;
+  let vis = true;
+  if (fogOn()) {
+    let pos = null;
+    for (let r=0; r<ROWS && !pos; r++) for (let c=0; c<COLS; c++) if (board[r][c] === p) { pos = [r,c]; break; }
+    if (pos) vis = visionSet(playerColor).has(pos[0]*COLS + pos[1]);
+  }
+  if (vis && !p.summoned) capturedSeen[p.color].push(p.type);
+}
+function gainTalent(att, r, c) { att.talent = (att.talent|0) + 1; if (!(fogOn() && !visionSet(playerColor).has(r*COLS+c))) floats.push({r,c}); fx({t:'burst', r, c, color:'#ffd23f', n:8}); }
+function reveal(r, c) {
+  const p = board[r][c];
+  if (p && !p.faceUp) { if (p.unk) throw new ON.Need(r, c); p.faceUp = true; p._justFlipped = true; addLog(`翻開 ${label(p)}`); return true; }
+  return false;
+}
+// 吃：落點棋子移除（含隊友），攻擊者移入。回傳是否吃到敵人
+function eat(fr, fc, r, c) {
+  const a = board[fr][fc], v = board[r][c];
+  let enemy = false;
+  if (v) {
+    sendToGrave(v);
+    if (v.color !== a.color && v.cloneOf) addLog(`${label(a)} 打掉分身（不加天賦）`);
+    else if (v.color !== a.color) { enemy = true; gainTalent(a, r, c); addLog(`${label(a)} 吃掉 ${label(v)}，天賦+1`); }
+    else addLog(`${label(a)} 吃到己方 ${label(v)}（不加天賦）`);
+  }
+  board[r][c] = a;
+  if (fr !== r || fc !== c) board[fr][fc] = null;
+  return enemy;
+}
+// 殺：先使暗棋現形，只殺敵人
+function kill(r, c, atk) {
+  const color = atk.color, atkType = atk.type;
+  if (!inBound(r,c)) return false;
+  const v = board[r][c];
+  if (!v) return false;
+  reveal(r, c);
+  if (v.color === color || immune(v, atkType)) return false;
+  sendToGrave(v); board[r][c] = null;
+  fx({t:'burst', r, c, color:'#cfd6da', n:6});
+  addLog(`殺掉敵方 ${label(v)}${isWater(r,c) ? '（在水上）' : ''}（殺不加天賦）`);
+  return true;
+}
+function killArea(cr, cc, atk) {
+  let any = false;
+  for (let dr=-1; dr<=1; dr++) for (let dc=-1; dc<=1; dc++) {
+    if (!dr && !dc) continue;
+    if (kill(cr+dr, cc+dc, atk)) any = true;
+  }
+  return any;
+}
+function stunArea(cr, cc, color) {
+  const hit = [];
+  for (let dr=-1; dr<=1; dr++) for (let dc=-1; dc<=1; dc++) {
+    const nr=cr+dr, nc=cc+dc;
+    if (!inBound(nr,nc)) continue;
+    const p = board[nr][nc];
+    if (!p) continue;
+    reveal(nr, nc);
+    if (p.color !== color && isWater(nr,nc)) { sendToGrave(p); board[nr][nc] = null; fx({t:'burst', r:nr, c:nc, color:'#7fc4ff', n:10}); addLog(`${label(p)} 在水上被眩暈，落水而亡`); }
+    else if (p.color !== color) { p.stunned = STUN_TURNS; hit.push([nr,nc]); addLog(`${label(p)} 被眩暈 ${STUN_TURNS} 回合`); }
+  }
+  fx({t:'stun', r:cr, c:cc, cells:hit});
+}
+function stepMove(fr, fc, tr, tc) {
+  board[tr][tc] = board[fr][fc]; board[fr][fc] = null;
+  return { gain:false, pos:{r:tr,c:tc} };
+}
+// 暗吃。anyMode：不論大小皆可吃
+function resolveDark(fr, fc, r, c, anyMode) {
+  const a = board[fr][fc], d = board[r][c];
+  reveal(r, c);
+  if (d.color === a.color) { eat(fr, fc, r, c); return { gain:false, ateOwn:true, pos:{r,c} }; }
+  const can = (anyMode || a.type==='cannon') ? !immune(d, a.type) : canCapture(a, d);
+  if (can) return { gain: eat(fr, fc, r, c), pos:{r,c} };
+  if (canCapture(d, a)) {
+    sendToGrave(a); board[fr][fc] = null;
+    addLog(`暗吃失敗：${label(a)} 被較大的 ${label(d)} 吃掉`);
+    return { gain:false, pos:null };
+  }
+  addLog(`${label(a)} 撞到 ${label(d)}，雙方都吃不了，彈回`);
+  return { gain:false, pos:{r:fr,c:fc} };
+}
+// 任意落點：空格移動 / 暗棋暗吃(任意大小) / 敵人吃掉
+function landAny(fr, fc, tr, tc) {
+  const v = board[tr][tc];
+  if (!v) return stepMove(fr, fc, tr, tc);
+  if (!v.faceUp || v.color === board[fr][fc].color) return resolveDark(fr, fc, tr, tc, true);
+  return { gain: eat(fr, fc, tr, tc), pos:{r:tr,c:tc} };
+}
+function landable(p, t) {
+  if (!t) return 'move';
+  if (!t.faceUp) return 'dark';
+  if (t.color !== p.color && !immune(t, p.type)) return 'capture';
+  return null;
+}
+const A = (r, c, type, run) => ({ r, c, type, run });
+const tag = (list, r, c) => { list.forEach(a => a.from = {r,c}); return list; };
+
+// ==================== Action generators ====================
+function cannonJumps(r, c) {
+  const p = board[r][c], out = [];
+  for (const [dr,dc] of DIRS4) {
+    let jumped = false;
+    for (let k=1; ; k++) {
+      const nr=r+dr*k, nc=c+dc*k;
+      if (!inBound(nr,nc)) break;
+      const t = board[nr][nc];
+      if (!jumped) { if (t) jumped = true; continue; }
+      if (t) {
+        if (!t.faceUp) { if (!darkZone(p.color,nr,nc)) out.push(A(nr,nc,'dark',() => resolveDark(r,c,nr,nc,false))); }   // 迷霧：包不能吃暗區的暗棋
+        else if (t.color !== p.color) out.push(A(nr,nc,'capture',() => ({ gain:eat(r,c,nr,nc), pos:{r:nr,c:nc} })));
+        break;
+      }
+    }
+  }
+  return out;
+}
+function withCannonBlast(list) {
+  return list.map(a => a.type==='move' ? a : ({ ...a, run: () => {
+    const res = a.run();
+    if (res.pos && killArea(res.pos.r, res.pos.c, board[res.pos.r][res.pos.c])) res.gain = true;
+    return res;
+  }}));
+}
+function basicActions(r, c) {
+  const p = board[r][c], out = [];
+  if (p.type === 'cannon') {
+    for (const [dr,dc] of DIRS4) {
+      const nr=r+dr, nc=c+dc;
+      if (inBound(nr,nc) && !board[nr][nc]) out.push(A(nr,nc,'move',() => stepMove(r,c,nr,nc)));
+    }
+    return out.concat(cannonJumps(r,c));
+  }
+  for (const [dr,dc] of DIRS4) {
+    const nr=r+dr, nc=c+dc;
+    if (!inBound(nr,nc)) continue;
+    const t = board[nr][nc];
+    if (!t) out.push(A(nr,nc,'move',() => stepMove(r,c,nr,nc)));
+    else if (!t.faceUp) out.push(A(nr,nc,'dark',() => resolveDark(r,c,nr,nc,false)));
+    else if (t.color !== p.color && capAt(p,t,nr,nc)) out.push(A(nr,nc,'capture',() => ({ gain:eat(r,c,nr,nc), pos:{r:nr,c:nc} })));
+  }
+  return out;
+}
+function soldierAny(r, c) {
+  const p = board[r][c], out = [];
+  for (const [dr,dc] of DIRS4) {
+    const nr=r+dr, nc=c+dc;
+    if (!inBound(nr,nc)) continue;
+    const ty = landable(p, board[nr][nc]);
+    if (ty) out.push(A(nr,nc,ty,() => landAny(r,c,nr,nc)));
+  }
+  return out;
+}
+function legJump(r, c, offs) {
+  const p = board[r][c], out = [];
+  for (const [dr,dc,br,bc] of offs) {
+    const nr=r+dr, nc=c+dc;
+    if (!inBound(nr,nc)) continue;
+    const ty = landable(p, board[nr][nc]);
+    if (!ty) continue;
+    out.push(A(nr,nc,ty,() => {
+      const g = kill(r+br, c+bc, p);
+      const res = landAny(r,c,nr,nc);
+      res.gain = res.gain || g;
+      return res;
+    }));
+  }
+  return out;
+}
+const HORSE_OFFS = [[-2,-1,-1,0],[-2,1,-1,0],[2,-1,1,0],[2,1,1,0],[-1,-2,0,-1],[-1,2,0,1],[1,-2,0,-1],[1,2,0,1]];
+const ELE_OFFS = [[-2,-2,-1,-1],[-2,2,-1,1],[2,-2,1,-1],[2,2,1,1]];
+
+// 極限威能時的一般技能
+function limitActions(r, c) {
+  const p = board[r][c], out = [];
+  switch (p.type) {
+    case 'general': return basicActions(r,c);
+    case 'soldier': return soldierAny(r,c);
+    case 'chariot':
+      for (const [dr,dc] of DIRS4) for (let k=1; ; k++) {
+        const nr=r+dr*k, nc=c+dc*k;
+        if (!inBound(nr,nc)) break;
+        const t = board[nr][nc];
+        if (!t) { out.push(A(nr,nc,'move',() => stepMove(r,c,nr,nc))); continue; }
+        const ty = landable(p,t);
+        if (ty) out.push(A(nr,nc,ty,() => landAny(r,c,nr,nc)));
+        break;
+      }
+      return out;
+    case 'horse': return legJump(r,c,HORSE_OFFS);
+    case 'elephant': return legJump(r,c,ELE_OFFS);
+    case 'advisor':
+      for (const [dr,dc] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
+        const nr=r+dr, nc=c+dc;
+        if (!inBound(nr,nc)) continue;
+        const ty = landable(p, board[nr][nc]);
+        if (!ty) continue;
+        out.push(A(nr,nc,ty,() => {
+          const g1 = kill(r+dr, c, p), g2 = kill(r, c+dc, p);
+          const res = landAny(r,c,nr,nc);
+          res.gain = res.gain || g1 || g2;
+          fx({t:'gust', r:nr, c:nc, targets:[[r+dr,c],[r,c+dc]], kd:300});
+          return res;
+        }));
+      }
+      return out;
+    case 'cannon': return withCannonBlast(basicActions(r,c));
+  }
+  return out;
+}
+// 重複走位限制：同一局面（含同方、天賦、眩暈、極限狀態）最多出現 3 次，第 4 次的單純移動不能走
+let repRoot = false;
+function repBlocked(p, a, r, c) {
+  if (a.type !== 'move' || sess) return false;
+  if (isLimit(p) && (p.type==='horse' || p.type==='elephant' || p.type==='advisor')) return false;   // 這些極限移動會殺人，局面不會單純重複
+  const col = p.color, saved = [];
+  board[a.r][a.c] = p; board[r][c] = null;
+  for (const q of allPieces()) if (q.color===col) { saved.push([q, q.stunned, q.limit]); if (q.stunned>0) q.stunned--; if (q.limit>0) q.limit--; }
+  const key = boardKey() + col[0];
+  for (const [q, st, li] of saved) { q.stunned = st; q.limit = li; }
+  board[r][c] = p; board[a.r][a.c] = null;
+  return (posSeen.get(key) || 0) >= 3;
+}
+// ---- 極限兵・分身 ----
+function deadSoldiers(color, body) {
+  let alive = 0, cl = 0;
+  for (const q of allPieces()) if (q.color === color && q.type === 'soldier') { if (q.cloneOf === body) cl++; else if (!q.summoned) alive++; }
+  return Math.max(0, COUNT.soldier - alive - cl);
+}
+function summonActions(body, r, c) {
+  const out = [];
+  if (deadSoldiers(body.color, body) <= 0) return out;
+  for (let dr=-1; dr<=1; dr++) for (let dc=-1; dc<=1; dc++) {
+    const nr = r+dr, nc = c+dc;
+    if ((!dr && !dc) || !inBound(nr,nc) || board[nr][nc]) continue;
+    const sa = A(nr, nc, 'special', () => {
+      board[nr][nc] = { type:'soldier', color:body.color, faceUp:true, stunned:0, talent:0, limit:0, summoned:true, cloneOf:body, _justFlipped:true };
+      if (!fogUnseen(body.color, nr, nc)) { addLog(`${label(body)} 召喚分身於 ${xy(nr,nc)}`); fx({t:'burst', r:nr, c:nc, color:'#9fe8ff', n:8}); }
+      return { gain:false, pos:{r,c}, summon:true };
+    });
+    sa.summon = true; out.push(sa);
+  }
+  return out;
+}
+// 本體走一步，分身跟著走同樣的方向；分身吃到敵人＝該分身消失（不加天賦），本體多 2 步
+function cloneMirror(body, fr, fc, tr, tc) {
+  const dr = tr-fr, dc = tc-fc; let bonus = 0;
+  if (!dr && !dc) return 0;
+  const cl = [];
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) { const q = board[r][c]; if (q && q.cloneOf === body) cl.push([q,r,c]); }
+  for (const [q,r,c] of cl) {
+    if (board[r][c] !== q) continue;
+    const nr = r+dr, nc = c+dc;
+    if (!inBound(nr,nc)) { board[r][c] = null; continue; }   // 走到邊界外＝分身消失
+    const t = board[nr][nc];
+    if (!t) { board[nr][nc] = q; board[r][c] = null; }
+    else if (t.faceUp && t.color !== q.color && !immune(t,'soldier')) {
+      sendToGrave(t); board[nr][nc] = null; board[r][c] = null;
+      fx({t:'burst', r:nr, c:nc, color:'#9fe8ff', n:8});
+      addLog(`分身殺掉 ${label(t)}（分身消失，不加天賦），本體 +2 步`);
+      bonus += 2;
+    }
+  }
+  return bonus;
+}
+function cleanClones() {
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const q = board[r][c];
+    if (q && q.cloneOf && (!(q.cloneOf.limit > 0) || !posOf(q.cloneOf))) board[r][c] = null;
+  }
+}
+function moveListFor(r, c) {
+  const p = board[r][c];
+  if (!p || !p.faceUp || p.stunned > 0 || p.cloneOf) return [];
+  let list = isLimit(p) ? limitActions(r,c) : basicActions(r,c);
+  if (!sim || repRoot) list = list.filter(a => !repBlocked(p, a, r, c));
+  if (p.type !== 'cannon') for (const [dr,dc] of DIRS4) {
+    const nr = r+dr, nc = c+dc, t = inBound(nr,nc) ? board[nr][nc] : null;
+    if (t && t.cloneOf && t.color === p.color && t !== p) list.push(A(nr, nc, 'capture', () => ({ gain:eat(r,c,nr,nc), pos:{r:nr,c:nc} })));   // 隊友可以打掉自己的分身
+  }
+  list = tag(list, r, c);
+  if (p.type === 'soldier' && isLimit(p) && allPieces().some(q => q.cloneOf === p))
+    list = list.map(a => ({ ...a, run: () => { const res = a.run(); if (posOf(p)) { const bn = cloneMirror(p, r, c, a.r, a.c); if (bn) res.bonus = (res.bonus|0) + bn; } return res; } }));
+  return list;
+}
+function cannonChainActions(r, c) {
+  const p = board[r][c];
+  const jumps = cannonJumps(r,c);
+  return tag(isLimit(p) ? withCannonBlast(jumps) : jumps, r, c);
+}
+
+// 大招
+function hasUlt(p) { return true; }
+
+function chariotDash(r, c, hr, hc, last) {
+  const p = board[r][c], t = board[hr][hc];
+  let gain = false, pos;
+  reveal(hr, hc);
+  if (t.color !== p.color && capAt(p, t, hr, hc)) { gain = eat(r,c,hr,hc); pos = {r:hr,c:hc}; }
+  else if (last) { stepMove(r,c,last.r,last.c); pos = last; }
+  else pos = {r,c};
+  stunArea(pos.r, pos.c, p.color);
+  return { gain, pos };
+}
+function fogUnseen(color, r, c) { return fogOn() && color !== playerColor && !visionSet(playerColor).has(r*COLS+c); }   // 迷霧：看不見的對手行動不能洩漏位置
+function summonSoldier(gr, gc, r, c, lim) {
+  const g = board[gr][gc], color = g.color, v = board[r][c];
+  const sol = { type:'soldier', color, summoned:true, faceUp:true, stunned:0, talent:0, limit:0, _justFlipped:true };
+  let gain = false;
+  if (v) {
+    reveal(r, c);
+    const ok = v.color !== color && (isWater(r,c) || (lim ? !immune(v,'soldier') : canCapture({type:'soldier',color}, v)));
+    if (!ok) { addLog('天降失敗：該格已有棋子'); return { gain:false, pos:{r:gr,c:gc} }; }
+    sendToGrave(v); gain = true;
+    fx({t:'burst', r, c, color:'#cfd6da', n:6});
+    addLog(`天降的兵殺掉 ${label(v)}（殺不加天賦）`);
+  }
+  board[r][c] = sol;
+  if (fogUnseen(color, r, c)) addLog('對手使用了大招（發生在你看不見的地方）');
+  else { addLog(`${sideName(color)}方天降一兵於 ${xy(r,c)}`); fx({t:'summon', r, c, lim, kd:480}); }
+  return { gain, pos:{r:gr,c:gc} };
+}
+function ultActions(r, c) {
+  const p = board[r][c];
+  if (!p || !p.faceUp || p.stunned>0 || !hasUlt(p)) return [];
+  const lim = isLimit(p), out = [];
+  switch (p.type) {
+    case 'soldier':
+      if (!lim) return tag(soldierAny(r,c), r, c);
+      return tag(summonActions(p, r, c), r, c);   // 極限兵・分身
+    case 'horse':
+      for (const [dr,dc] of DIRS4) {
+        let last = null;
+        for (let k=1; ; k++) {
+          const nr=r+dr*k, nc=c+dc*k;
+          if (!inBound(nr,nc)) { if (last) { const L = last; out.push(A(L.r,L.c,'move',() => stepMove(r,c,L.r,L.c))); } break; }
+          const t = board[nr][nc];
+          if (!t) { last = {r:nr,c:nc}; continue; }
+          const ty = landable(p,t);
+          if (ty) out.push(A(nr,nc,ty,() => landAny(r,c,nr,nc)));
+          else if (last) { const L = last; out.push(A(L.r,L.c,'move',() => stepMove(r,c,L.r,L.c))); }
+          break;
+        }
+      }
+      break;
+    case 'chariot':
+      if (!lim) {
+        for (const [dr,dc] of DIRS4) {
+          let last = null;
+          for (let k=1; ; k++) {
+            const nr=r+dr*k, nc=c+dc*k;
+            if (!inBound(nr,nc)) { if (last) { const L = last; out.push(A(L.r,L.c,'move',() => { stepMove(r,c,L.r,L.c); stunArea(L.r,L.c,p.color); return { gain:false, pos:L }; })); } break; }
+            const t = board[nr][nc];
+            if (!t) { last = {r:nr,c:nc}; continue; }
+            if (t.faceUp && t.color === p.color) { if (last) { const L = last; out.push(A(L.r,L.c,'move',() => { stepMove(r,c,L.r,L.c); stunArea(L.r,L.c,p.color); return { gain:false, pos:L }; })); } break; }
+            // 可撞任何人：一般技能吃得掉的敵人才會吃，否則停在前一格；撞完才眩暈
+            const ty = !t.faceUp ? 'dark' : (t.color !== p.color && capAt(p,t,nr,nc)) ? 'capture' : 'special';
+            out.push(A(nr,nc,ty,() => chariotDash(r,c,nr,nc,last)));
+            break;
+          }
+        }
+      } else {
+        for (const [dr,dc] of DIRS8) {
+          const cells = [];
+          for (let k=1; ; k++) { const nr=r+dr*k, nc=c+dc*k; if (!inBound(nr,nc)) break; cells.push({r:nr,c:nc}); }
+          let L = cells.length-1;
+          while (L>=0) { const t = board[cells[L].r][cells[L].c]; if (t && t.faceUp && t.color===p.color) L--; else break; }
+          if (L < 0) continue;
+          const land = cells[L], pass = cells.slice(0, L);
+          out.push(A(land.r,land.c,'special',() => {
+            let g = false;
+            for (const q of pass) if (kill(q.r,q.c,p)) g = true;
+            const res = landAny(r,c,land.r,land.c);
+            res.gain = res.gain || g;
+            return res;
+          }));
+        }
+      }
+      break;
+    case 'elephant':
+      out.push(A(r,c,'self',() => {
+        if (lim) { const g = killArea(r,c,p); fx({t:'quake', r, c, kd:700}); return { gain:g, pos:{r,c} }; }
+        stunArea(r,c,p.color); return { gain:false, pos:{r,c} };
+      }));
+      break;
+    case 'advisor':
+      for (const [dr,dc] of [[-2,0],[2,0],[0,-2],[0,2]]) {
+        const nr=r+dr, nc=c+dc;
+        if (!inBound(nr,nc)) continue;
+        const ty = landable(p, board[nr][nc]);
+        if (!ty) continue;
+        out.push(A(nr,nc,ty,() => {
+          const res = landAny(r,c,nr,nc);
+          if (lim && res.pos) {
+            let g = false;
+            for (const [a,b] of [[-1,-1],[-1,1],[1,-1],[1,1]]) if (kill(res.pos.r+a, res.pos.c+b, p)) g = true;
+            if (g) res.gain = true;
+            fx({t:'daggers', r:res.pos.r, c:res.pos.c, kd:400});
+          }
+          return res;
+        }));
+      }
+      break;
+    case 'general':
+      for (let dr=-1; dr<=1; dr++) for (let dc=-1; dc<=1; dc++) {
+        if (!dr && !dc) continue;
+        const nr=r+dr, nc=c+dc;
+        if (!inBound(nr,nc)) continue;
+        const t = board[nr][nc];
+        if (t && t.faceUp) {
+          const ok = t.color !== p.color && (isWater(nr,nc) || (lim ? !immune(t,'soldier') : canCapture({type:'soldier',color:p.color}, t)));
+          if (!ok) continue;
+        }
+        out.push(A(nr,nc, t ? (t.faceUp ? 'capture' : 'dark') : 'special', () => summonSoldier(r,c,nr,nc,lim)));
+      }
+      break;
+    case 'cannon': return cannonChainActions(r,c);
+  }
+  return tag(out, r, c);
+}
+
+function posOf(q) { for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) if (board[r][c] === q) return {r,c}; return null; }
+function sessActions(s) {
+  if (s.kind === 'summon') { const b = board[s.pos.r][s.pos.c]; return b ? tag(summonActions(b, s.pos.r, s.pos.c), s.pos.r, s.pos.c).concat(moveListFor(s.pos.r, s.pos.c)) : []; }
+  if (s.kind === 'rally') {
+    const out = [];
+    for (const [q, n] of s.budget) {
+      const ps = posOf(q);
+      if (!ps || n <= 0 || q.stunned > 0) continue;
+      for (const a of moveListFor(ps.r, ps.c)) out.push({ ...a, run: () => { const res = a.run(); res.mover = q; return res; } });
+    }
+    return out;
+  }
+  if (s.kind === 'cannon') return cannonChainActions(s.pos.r, s.pos.c);
+  return moveListFor(s.pos.r, s.pos.c);
+}
+
+// ==================== Setup ====================
+function createPieces() {
+  const list = [];
+  for (const color of ['red','black'])
+    for (const [type,n] of Object.entries(COUNT))
+      for (let i=0; i<n; i++) list.push({ type, color, faceUp:false, stunned:0, talent:0, limit:0 });
+  for (let i=list.length-1; i>0; i--) {
+    const j = Math.floor(Math.random()*(i+1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+function newGame(ai = false) {
+  gameId++; busy = false;
+  setupGeometry();
+  { const bn = $('banner'); if (bn) { bn.getAnimations().forEach(x => x.cancel()); bn.className = 'banner'; bn.innerHTML = ''; } }
+  board = emptyBoard();
+  let pieces = ON.active ? ON.makePieces() : createPieces();
+  let idx = 0;
+  if (gameMode === 'guard') {          // 護帥戰：帥將一開始就翻開，且彼此至少隔 2 格（不相鄰）
+    let gens;
+    if (ON.active) gens = ['red','black'].map(color => ({ type:'general', color, faceUp:false, stunned:0, talent:0, limit:0 }));
+    else { gens = pieces.filter(p => p.type === 'general'); pieces = pieces.filter(p => p.type !== 'general'); }
+    gens.forEach(g => g.faceUp = true);
+    const all = []; for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) all.push([r,c]);
+    const a = all[Math.floor(RNG()*all.length)];
+    const far = all.filter(([r,c]) => Math.max(Math.abs(r-a[0]), Math.abs(c-a[1])) >= 2);
+    const b = far[Math.floor(RNG()*far.length)];
+    board[a[0]][a[1]] = gens[0]; board[b[0]][b[1]] = gens[1];
+  }
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) if (!isWater(r,c) && !board[r][c]) { board[r][c] = pieces[idx++]; if (ON.active) ON.cellSlot(r, c, board[r][c]); }
+  current = 'red'; playerColor = null; vsAI = ai;
+  selected = null; possibleMoves = []; mode = 'normal'; sess = null;
+  logLines = []; gameOver = false; firstFlipDone = false;
+  captured = {red:[], black:[]}; floats = []; fxq.length = 0; prevPos = new Map();
+  noCap = 0; passes = 0; lastCapTotal = 0;
+  { const rp = $('recPanel'); if (rp) rp.style.display = 'none'; }
+  aiMem.red.clear(); aiMem.black.clear(); curPath = []; lastPath = null; capturedSeen.red = []; capturedSeen.black = [];
+  addLog('新遊戲開始');
+  updateModeBadge(); render(); showCaptured();
+  $('turnDisplay').textContent = '—'; $('turnDisplay').style.color = '';
+  setStatus(vsAI ? '對戰 AI：請先翻一子決定你的顏色' : '雙人模式：先手請翻一子決定顏色');
+  aiFirstFlip = false; posSeen.clear(); fullRec = []; turnNo = 0; initLayout = ON.active ? '' : trueLayoutText();
+  if (vsAI && !noAnim) coinToss();
+}
+
+// 開局擲硬幣：帥面＝你先翻棋；將面＝對手先翻棋（顏色仍由翻出的棋決定）
+function coinToss() {
+  const id = gameId, heads = Math.random() < 0.5;
+  busy = true;
+  setStatus('擲硬幣決定誰先翻棋…');
+  const ov = document.createElement('div');
+  ov.className = 'coin-ov';
+  ov.innerHTML = '<div class="coin"><div class="cface cf1">帥</div><div class="cface cf2">將</div></div><div class="coin-msg">擲硬幣中…</div>';
+  document.body.appendChild(ov);
+  const coin = ov.querySelector('.coin'), msg = ov.querySelector('.coin-msg');
+  let reduce = false;
+  try { reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+  const dur = reduce ? 300 : 1800;
+  coin.animate([{ transform:'rotateY(0deg)' }, { transform:`rotateY(${(heads ? 5 : 5.5) * 360}deg)` }],
+    { duration:dur, easing:'cubic-bezier(.2,.7,.2,1)', fill:'forwards' });
+  setTimeout(() => { msg.textContent = heads ? '帥面朝上：你先翻棋' : '將面朝上：對手先翻棋'; }, dur + 50);
+  setTimeout(() => {
+    ov.remove();
+    if (id !== gameId) return;
+    busy = false;
+    if (heads) { setStatus('帥面朝上：請先翻一子決定你的顏色'); addLog('擲硬幣：帥面，你先翻棋'); return; }
+    addLog('擲硬幣：將面，對手先翻棋'); aiFirstFlip = true; updateTurnBanner();
+    setStatus('對手先翻棋…');
+    setTimeout(() => {
+      if (id !== gameId || firstFlipDone) return;
+      const cells = [];
+      for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) if (board[r][c] && !board[r][c].faceUp) cells.push([r,c]);
+      if (!cells.length) return;
+      const [r,c] = cells[Math.floor(Math.random()*cells.length)];
+      aiFirstFlip = true;
+      doFlip(r,c);
+    }, 600);
+  }, dur + 1100);
+}
+
+// ==================== Render ====================
+let uid = 0, prevPos = new Map();
+const fxq = [];
+const fx = e => { if (sim) return; if (fogOn() && e.r != null && !visionSet(playerColor).has(e.r*COLS + e.c)) return; fxq.push(e); };
+const mk = (tg, cls, txt) => { const e = document.createElement(tg); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const cellAt = (r, c) => $('board').children[r*COLS + c];
+
+function buildPiece(p) {
+  const pc = mk('div','pc'), shadow = mk('div','shadow'), lift = mk('div','lift'), bw = mk('div','bodywrap');
+  let cls, text;
+  if (!p.faceUp) { cls = 'piece face-down'; text = '?'; }
+  else {
+    cls = `piece ${p.color}` + (p.cloneOf ? ' clone' : '') + (p.stunned>0 ? ' stunned' : '') + (isLimit(p) ? ' limit' : '')
+        + ((p.talent|0) >= LIMIT_COST && !isLimit(p) ? ' ready' : '');
+    text = sym(p);
+  }
+  const body = mk('div', cls, text);
+  if (p.faceUp && p._justFlipped) body.classList.add('flipping');
+  if (p.faceUp) {
+    if ((p.talent|0) > 0) body.appendChild(mk('span','tbadge', p.talent));
+    if ((p.talent|0) > 0 && !isLimit(p)) {
+      const pips = mk('div','pips');
+      for (let k=0; k<LIMIT_COST; k++) pips.appendChild(mk('i', k < p.talent ? 'on' : ''));
+      body.appendChild(pips);
+    }
+    const chip = stepChip(p);
+    if (chip) body.appendChild(mk('span','stepchip', chip));
+    if (p.stunned > 0) { const st = mk('div','stars'); for (let k=0;k<3;k++) st.appendChild(mk('i','','★')); body.appendChild(st); }
+    if (isLimit(p)) {
+      const fl = mk('div','flames'); for (let k=0;k<5;k++) fl.appendChild(mk('i')); body.appendChild(fl);
+      pc.appendChild(mk('div', p.type==='general' ? 'aura gold' : 'aura'));
+      if (p.type==='general') body.classList.add('gen');
+    }
+  }
+  pc.insertBefore(shadow, pc.firstChild);
+  bw.appendChild(body); lift.appendChild(bw); pc.appendChild(lift);
+  return { pc, lift, shadow, body, cls, text };
+}
+
+function render() {
+  const boardEl = $('board');
+  boardEl.innerHTML = '';
+  const cur = new Map(), parts = new Map();
+  const fogV = fogOn() ? visionSet(playerColor) : null, fogHiddenIds = [];
+  const pm = (fogV && current !== playerColor) ? [] : possibleMoves;
+  const showPath = lastPath && (vsAI ? lastPath.color !== playerColor : true) && (!fogV || lastPath.cells.some(q => fogV.has(q[0]*COLS+q[1])));
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const cell = mk('div', 'cell' + ((r+c)%2 ? ' alt' : '') + (isWater(r,c) ? ' water' : '') + (fogV && !fogV.has(r*COLS+c) ? ' fog' : ''));
+    let p = board[r][c];
+    if (fogV && p && !fogV.has(r*COLS+c) && ((p.faceUp && p.color !== playerColor) || (!p.faceUp && turnNo >= 2 && fogV.size > 0))) { if (!p.id) p.id = ++uid; fogHiddenIds.push(p.id); p = null; }
+    if (showPath) { const q = lastPath.cells.find(x => x[0]===r && x[1]===c); if (q) cell.classList.add('path-' + q[2]); }
+    if (p) {
+      if (!p.id) p.id = ++uid;
+      const b = buildPiece(p);
+      cell.appendChild(b.pc);
+      cur.set(p.id, { r, c, cls:b.cls, text:b.text, type:p.type, lim:p._fxLim, ult:p._fxUlt });
+      parts.set(p.id, b);
+      if (p.stunned > 0 && p.faceUp) cell.classList.add('stun-mark');
+    }
+    if (selected && selected.r===r && selected.c===c) cell.classList.add('selected');
+    const mv = pm.find(m => m.r===r && m.c===c);
+    if (mv && mv.type!=='self') cell.classList.add(p && p.faceUp ? 'target' : 'highlight');
+    if (fogV && p && !p.faceUp && !gameOver && !busy && current === playerColor && canFlipHere(playerColor, r, c)) cell.classList.add('canflip');
+    cell.addEventListener('click', () => onCellClick(r,c));
+    boardEl.appendChild(cell);
+  }
+  for (const f of floats) {
+    const cell = boardEl.children[f.r*COLS + f.c];
+    if (!cell) continue;
+    const el = mk('div','float-plus','+1');
+    cell.appendChild(el);
+  }
+  floats = [];
+  for (const id of fogHiddenIds) prevPos.delete(id);
+  const landMax = animateChanges(boardEl, cur, parts);
+  prevPos = cur;
+  runFx(landMax);
+  updateStatusExtra();
+  updateButtons();
+  syncTop();
+}
+
+// ---- 動畫：跳躍、落地擠壓、被吃飛出、天降 ----
+function animateChanges(boardEl, cur, parts) {
+  if (noAnim) return 0;
+  const cells = boardEl.children;
+  if (!cells.length) return 0;
+  const step = cells[0].offsetWidth + 3;
+  const land = new Map(); let landMax = 0;
+  for (const [id, now] of cur) {
+    const old = prevPos.get(id), b = parts.get(id);
+    if (old && (old.r !== now.r || old.c !== now.c)) {
+      const dx = (old.c-now.c)*step, dy = (old.r-now.r)*step;
+      const dist = Math.hypot(old.r-now.r, old.c-now.c);
+      const straight = old.r === now.r || old.c === now.c || Math.abs(old.r-now.r) === Math.abs(old.c-now.c);
+      const trail = dist >= 1.9 && straight && (now.type==='chariot' || (now.type==='horse' && now.ult));   // 衝刺：不是跳，是滑行
+      const big = now.lim && now.type==='cannon' && dist >= 1.9;   // 只有「跳吃」才飛上高空；包不能空跳
+      let dur = Math.min(760, 380 + dist*70), h = Math.min(120, 36 + dist*24);
+      if (trail) { dur = Math.min(380, 170 + dist*38); h = 0; }
+      if (big) { dur = 900; h = 230; }
+      b.pc.animate([{transform:`translate(${dx}px,${dy}px)`},{transform:'translate(0,0)'}], {duration:dur, easing: trail ? 'cubic-bezier(.2,.6,.3,1)' : 'cubic-bezier(.4,.1,.6,.9)'});
+      if (!trail) {
+        b.lift.animate([
+          {transform:'translateZ(0)', easing:'cubic-bezier(.15,.75,.35,1)'},
+          {transform:`translateZ(${h}px)`, offset:.5, easing:'cubic-bezier(.65,0,.85,.3)'},
+          {transform:'translateZ(0)'}], {duration:dur});
+        b.shadow.animate([{transform:'translateZ(1px) scale(1)',opacity:1},{transform:`translateZ(1px) scale(${big?2.4:.55})`,opacity:.45,offset:.5},{transform:'translateZ(1px) scale(1)',opacity:1}], {duration:dur});
+      } else {
+        // 衝刺：貼地高速滑行，身體順著方向前傾、不離地
+        const lean = Math.sign(old.c - now.c) * -16;
+        b.body.animate([{transform:`skewX(${lean}deg) scale(1.1,.9)`},{transform:`skewX(${lean}deg) scale(1.1,.9)`,offset:.85},{transform:'skewX(0) scale(.9,1.12)',offset:.93},{transform:'none'}], {duration:dur+120});
+        b.shadow.animate([{transform:'translateZ(1px) scale(1.15,.8)'},{transform:'translateZ(1px) scale(1)'}], {duration:dur});
+        trailFx(cells[now.r*COLS+now.c], dx, dy, dur, now.lim);
+        const sx = Math.sign(old.c-now.c), sy = Math.sign(old.r-now.r), n = Math.round(Math.max(Math.abs(old.r-now.r),Math.abs(old.c-now.c)));
+        for (let k=1; k<=n; k++) land.set((now.r+sy*k)*COLS + (now.c+sx*k), dur*(1-k/n)*0.9 + 40);   // 沿途被殺的敵人隨衝刺消失
+        setTimeout(() => { sparks(now.r, now.c, now.lim ? '#c77dff' : '#ffffff', 14); ring(now.r, now.c, 'rgba(255,240,210,.85)', .9, 380, 'dust'); }, dur*.95);
+      }
+      if (big) {
+        const T = dur + 380, tl = dur*.9 / T;          // 落地時刻 tl；落地之後才縮回
+        b.body.animate([{transform:'scale(1)'},{transform:'scale(2.7)',offset:.42,easing:'ease-out'},{transform:'scale(2.7)',offset:tl},
+          {transform:'scale(3.1,2.1)',offset:tl+.05},{transform:'scale(1.9)',offset:tl+.16},{transform:'scale(1)'}],
+          {duration:T, easing:'ease-in-out'});
+        for (let a=-1; a<=1; a++) for (let c2=-1; c2<=1; c2++) { const k = (now.r+a)*COLS + (now.c+c2); if (!land.has(k)) land.set(k, dur*.9); }
+        setTimeout(() => { ring(now.r, now.c, '#ff9d3f', 3.3, 800); ring(now.r, now.c, '#ffe066', 2.0, 600); shake(true); sparks(now.r, now.c, '#ffb347', 18); }, dur*.9);
+      }
+      if (!big && !trail) b.body.animate([
+        {transform:'scale(1,1)', transformOrigin:'50% 100%'},
+        {transform:'scale(.88,1.18)', offset:.25, transformOrigin:'50% 100%'},
+        {transform:'scale(1,1)', offset:.8, transformOrigin:'50% 100%'},
+        {transform:'scale(1.22,.72)', offset:.9, transformOrigin:'50% 100%'},
+        {transform:'scale(1,1)', transformOrigin:'50% 100%'}], {duration:dur+140});
+      land.set(now.r*COLS + now.c, dur*.78);
+      landMax = Math.max(landMax, big ? dur*.9 : dur*.78);
+      const key = now.r + ',' + now.c;
+      setTimeout(() => ring(now.r, now.c, 'rgba(255,240,210,.85)', .9, 420, 'dust'), dur*.85);
+    } else if (!old && prevPos.size) {           // 天降（將的召喚）
+      b.lift.animate([{transform:'translateZ(260px)'},{transform:'translateZ(0)'}], {duration:480, easing:'cubic-bezier(.6,0,.9,.4)'});
+      b.body.animate([{opacity:0},{opacity:1,offset:.2},{opacity:1}], {duration:520});
+      landMax = Math.max(landMax, 480);
+      setTimeout(() => ring(now.r, now.c, 'rgba(255,240,210,.85)', 1.2, 450, 'dust'), 480);
+    }
+  }
+  let ghosts = 0;
+  for (const [id, old] of prevPos) {
+    if (cur.has(id)) continue;
+    ghosts++;
+    const cell = cells[old.r*COLS + old.c];
+    if (!cell) continue;
+    const kd = fxq.reduce((m,e) => Math.max(m, e.kd||0), 0);
+    const delay = land.has(old.r*COLS + old.c) ? land.get(old.r*COLS + old.c) : (kd ? landMax + kd : 0);
+    const g = mk('div','pc ghost'), lift = mk('div','lift'), bw = mk('div','bodywrap');
+    const body = mk('div', old.cls.replace(' stunned','').replace(' limit',''), old.text);
+    bw.appendChild(body); lift.appendChild(bw); g.appendChild(lift); cell.appendChild(g);
+    const opt = {duration:900, delay, fill:'both', easing:'ease-out'};
+    lift.animate([{transform:'translateZ(0)'},{transform:'translateZ(6px)',offset:.15},{transform:'translateZ(150px)'}], opt);
+    body.animate([{transform:'scale(1)',opacity:1},{transform:'scale(1.35,.6)',opacity:1,offset:.15},{transform:'rotate(320deg) scale(.35)',opacity:0}], opt);
+    const col = old.cls.includes('red') ? '#ff6b5b' : old.cls.includes('black') ? '#aab4bf' : '#cfd6da';
+    setTimeout(() => { sparks(old.r, old.c, col, 12); }, delay);
+    landMax = Math.max(landMax, delay);
+  }
+  if (ghosts) setTimeout(() => shake(false), landMax);
+  return landMax;
+}
+
+// ---- 特效 ----
+function trailFx(cell, dx, dy, dur, purple) {
+  if (!cell) return;
+  const L = Math.hypot(dx, dy), ang = Math.atan2(dy, dx) * 180 / Math.PI;
+  const t = mk('div', purple ? 'trail' : 'trail plain'); t.style.width = L + 'px'; t.style.transform = `translateZ(9px) rotate(${ang}deg)`;
+  cell.appendChild(t);
+  t.animate([{opacity:0},{opacity:1,offset:.3},{opacity:0}], {duration: dur + 420});
+  setTimeout(() => t.remove(), dur + 500);
+}
+function stepPx() { const c0 = $('board').children[0]; return c0 ? c0.offsetWidth + 3 : 67; }
+function erupt(r, c) {
+  const cell = cellAt(r, c); if (!cell) return;
+  const up = mk('div','fxup'); cell.appendChild(up);
+  const sp = mk('div','spike'); up.appendChild(sp);
+  sp.animate([{transform:'scaleY(0)'},{transform:'scaleY(1.2)',offset:.3},{transform:'scaleY(1)',offset:.6},{transform:'scaleY(0)'}], {duration:560, easing:'ease-out'});
+  ring(r, c, 'rgba(200,140,255,.9)', .9, 450, 'dust'); sparks(r, c, '#d9a3ff', 6);
+  setTimeout(() => up.remove(), 620);
+}
+function quakeFx(r, c) {
+  const cell = cellAt(r, c); if (!cell) return;
+  const lift = cell.querySelector('.lift'), body = cell.querySelector('.piece');
+  if (lift) lift.animate([{transform:'translateZ(0)'},{transform:'translateZ(140px)',offset:.55,easing:'cubic-bezier(.1,.7,.3,1)'},{transform:'translateZ(140px)',offset:.62},{transform:'translateZ(0)',offset:.78,easing:'cubic-bezier(.7,0,1,.5)'},{transform:'translateZ(0)'}], {duration:760});
+  if (body) body.animate([{transform:'scale(1)'},{transform:'scale(.9,1.2)',offset:.4},{transform:'scale(1)',offset:.77},{transform:'scale(1.3,.7)',offset:.82},{transform:'scale(1)'}], {duration:820});
+  setTimeout(() => { ring(r, c, '#c77dff', 3.4, 800); ring(r, c, '#fff', 1.6, 500); shake(true); }, 590);
+  const ns = [];
+  for (let a=-1; a<=1; a++) for (let b=-1; b<=1; b++) if ((a||b) && inBound(r+a, c+b)) ns.push([r+a, c+b]);
+  ns.sort(() => Math.random() - .5).forEach(([rr, cc], i) => setTimeout(() => erupt(rr, cc), 600 + i*70));
+}
+function daggersFx(r, c) {
+  const cell = cellAt(r, c); if (!cell) return;
+  const st = stepPx();
+  for (const [dr, dc] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
+    const d = mk('div','dagger'), ang = Math.atan2(dr, dc) * 180 / Math.PI;
+    cell.appendChild(d);
+    const a = d.animate([
+      {transform:`translateZ(34px) rotate(${ang}deg) scale(.6)`, opacity:0},
+      {transform:`translateZ(34px) rotate(${ang}deg) scale(1)`, opacity:1, offset:.12},
+      {transform:`translateZ(34px) translate(${dc*st}px,${dr*st}px) rotate(${ang}deg) scale(1)`, opacity:1}], {duration:330, easing:'cubic-bezier(.5,0,.9,.6)', fill:'forwards'});
+    a.onfinish = () => { d.remove(); if (inBound(r+dr, c+dc)) { sparks(r+dr, c+dc, '#e6c2ff', 7); ring(r+dr, c+dc, 'rgba(210,150,255,.9)', .8, 350, 'dust'); } };
+  }
+}
+function markFx(r, c) {
+  const cell = cellAt(r, c); if (!cell) return;
+  const up = mk('div','fxup'); cell.appendChild(up);
+  const m = mk('div','kmark','✕'); up.appendChild(m);
+  m.animate([{transform:'scale(2.4) rotate(-30deg)',opacity:0},{transform:'scale(1) rotate(0)',opacity:1,offset:.22},{transform:'scale(1.08)',opacity:1,offset:.85},{transform:'scale(1.8)',opacity:0}], {duration:520});
+  setTimeout(() => { ring(r, c, '#ff4d6d', 1.7, 420); sparks(r, c, '#ff4d6d', 12); sparks(r, c, '#ffffff', 6); up.remove(); }, 440);
+}
+// 士的極限一般技能（參考荒野亂鬥 Kaze 藝妓形態）：衝刺揮出扇形近戰弧斬，掃過兩個角落，落櫻紛飛
+function gustFx(r, c, targets) {
+  const cell = cellAt(r, c); if (!cell) return;
+  const st = stepPx();
+  let vx = 0, vy = 0;
+  for (const [tr, tc] of targets) { vx += tc - c; vy += tr - r; }
+  const mid = Math.atan2(vy, vx) * 180 / Math.PI + 90;      // 弧線開口朝向兩目標中間
+  ring(r, c, '#ffb7d5', 1.6, 500);
+  const arc = mk('div','slash'); const R = st * 1.05;
+  arc.style.width = arc.style.height = (R*2) + 'px'; arc.style.margin = (-R) + 'px 0 0 ' + (-R) + 'px';
+  cell.appendChild(arc);
+  const a = arc.animate([
+    {transform:`translateZ(30px) rotate(${mid-80}deg) scale(.5)`, opacity:0},
+    {transform:`translateZ(30px) rotate(${mid-45}deg) scale(1)`, opacity:1, offset:.25},
+    {transform:`translateZ(30px) rotate(${mid+80}deg) scale(1.08)`, opacity:0}], {duration:320, easing:'cubic-bezier(.2,.7,.3,1)', fill:'forwards'});
+  a.onfinish = () => arc.remove();
+  setTimeout(() => {
+    for (const [tr, tc] of targets) { sparks(tr, tc, '#ffb7d5', 12); sparks(tr, tc, '#ffffff', 5); ring(tr, tc, '#ff9ccf', 1.4, 450); }
+  }, 130);
+}
+function summonFx(r, c, lim) {
+  const cell = cellAt(r, c); if (!cell) return;
+  const up = mk('div','fxup'); cell.appendChild(up);
+  const pl = mk('div', lim ? 'pillar gold' : 'pillar'); up.appendChild(pl);
+  pl.animate([{opacity:0,transform:'scaleX(.2)'},{opacity:1,transform:'scaleX(1)',offset:.25},{opacity:0,transform:'scaleX(.4)'}], {duration:620});
+  setTimeout(() => up.remove(), 700);
+  setTimeout(() => { ring(r, c, lim ? '#ffd23f' : '#fff', 2.6, 700); sparks(r, c, lim ? '#ffd23f' : '#fff', 14); if (lim) shake(true); }, 480);
+}
+function ring(r, c, color, scale, dur, kind) {
+  const cell = cellAt(r, c); if (!cell) return;
+  const el = mk('div', kind === 'dust' ? 'dust' : 'fxring');
+  if (kind !== 'dust') {
+    const S = cell.offsetWidth * scale;
+    el.style.width = el.style.height = S + 'px'; el.style.margin = (-S/2) + 'px 0 0 ' + (-S/2) + 'px';
+    el.style.border = '5px solid ' + color; el.style.boxShadow = `0 0 20px ${color}, inset 0 0 20px ${color}`;
+  }
+  cell.appendChild(el);
+  const a = el.animate([{transform:'translateZ(4px) scale(.15)',opacity:1},{transform:'translateZ(4px) scale(1)',opacity:0}], {duration:dur||700, easing:'ease-out'});
+  a.onfinish = () => el.remove();
+}
+function sparks(r, c, color, n) {
+  const cell = cellAt(r, c); if (!cell) return;
+  const up = mk('div','fxup'); cell.appendChild(up);
+  for (let i=0; i<n; i++) {
+    const sp = mk('i','spark'); sp.style.background = color; sp.style.color = color; up.appendChild(sp);
+    const a = Math.random()*Math.PI*2, d = 28 + Math.random()*60;
+    sp.animate([{transform:'translate(0,0) scale(1)',opacity:1},{transform:`translate(${Math.cos(a)*d}px,${Math.sin(a)*d-24}px) scale(.2)`,opacity:0}],
+      {duration:550 + Math.random()*400, easing:'cubic-bezier(.1,.8,.3,1)', fill:'forwards'});
+  }
+  setTimeout(() => up.remove(), 1100);
+}
+function banner(text, sub, cls) {
+  const b = $('banner'); b.className = 'banner ' + cls;
+  b.innerHTML = `<div class="bt">${text}</div>` + (sub ? `<div class="bs">${sub}</div>` : '');
+  if (cls==='win' || cls==='lose' || cls==='draw') {   // 結算畫面：停留不消失
+    b.animate([{transform:'scale(3) rotate(-6deg)',opacity:0},{transform:'scale(1) rotate(-3deg)',opacity:1,offset:.5},{transform:'scale(1.04) rotate(-3deg)',opacity:1}],
+      {duration:900, easing:'ease-out', fill:'forwards'});
+    setTimeout(() => { if (b.classList.contains(cls)) b.animate([{opacity:1},{opacity:0}], {duration:700, fill:'forwards'}); }, 3600);   // 結算字幕過幾秒自動淡出，不擋盤面與紀錄
+    return;
+  }
+  const long = cls === 'limit';
+  b.animate([
+    {transform:'scale(3.2) rotate(-8deg)', opacity:0},
+    {transform:'scale(1) rotate(-4deg)', opacity:1, offset:.16},
+    {transform:'scale(1.07) rotate(-4deg)', opacity:1, offset:.75},
+    {transform:'scale(.9) rotate(-4deg) translateY(-34px)', opacity:0}], {duration: long ? 1500 : 950, easing:'ease-out'});
+}
+function flash(cls) {
+  const f = $('flash'); f.className = 'flash ' + cls;
+  f.animate([{opacity:0},{opacity:1,offset:.14},{opacity:0}], {duration: cls==='limit' ? 950 : 520});
+}
+function shake(big) {
+  const s = $('stage'); s.classList.remove('shake','shake-big'); void s.offsetWidth; s.classList.add(big ? 'shake-big' : 'shake');
+}
+function wobble(r, c) {
+  const cell = cellAt(r, c), pc = cell && cell.querySelector('.piece'); if (!pc) return;
+  pc.animate([{transform:'translateX(0) rotate(0)'},{transform:'translateX(-7px) rotate(-12deg)'},{transform:'translateX(7px) rotate(12deg)'},
+    {transform:'translateX(-5px) rotate(-8deg)'},{transform:'translateX(3px) rotate(4deg)'},{transform:'translateX(0) rotate(0)'}], {duration:600});
+}
+function runFx(delay) {
+  const list = fxq.splice(0);
+  if (noAnim) return;
+  if (!list.length) return;
+  const id = gameId;
+  setTimeout(() => {
+    if (id !== gameId) return;
+    for (const e of list) {
+      if (e.t === 'burst') sparks(e.r, e.c, e.color, e.n);
+      else if (e.t === 'stun') {
+        ring(e.r, e.c, '#c77dff', 3.3, 800); setTimeout(() => ring(e.r, e.c, '#ffe066', 2.2, 700), 140);
+        flash('stun'); shake(false);
+        for (const [r,c] of e.cells) { wobble(r,c); sparks(r,c,'#ffe066',8); }
+      } else if (e.t === 'limit') {
+        ring(e.r, e.c, '#ffd34d', 4.6, 900); setTimeout(() => ring(e.r, e.c, '#b44cff', 3.2, 900), 160);
+        setTimeout(() => ring(e.r, e.c, '#27e1ff', 2.2, 800), 320);
+        sparks(e.r, e.c, '#ff7bf3', 26); sparks(e.r, e.c, '#ffe066', 14);
+        banner('極限威能！', e.sub, 'limit'); flash('limit'); shake(true);
+      } else if (e.t === 'banner') banner(e.text, '', e.cls);
+      else if (e.t === 'quake') quakeFx(e.r, e.c);
+      else if (e.t === 'daggers') daggersFx(e.r, e.c);
+      else if (e.t === 'gust') gustFx(e.r, e.c, e.targets);
+      else if (e.t === 'summon') summonFx(e.r, e.c, e.lim);
+    }
+  }, Math.min(delay, 700));
+}
+function clearFlipFlags() { for (const p of allPieces()) { p._justFlipped = false; p._fxLim = false; p._fxUlt = false; } }
+
+function updateStatusExtra() {
+  let html = '';
+  const p = selPiece();
+  if (p && p.faceUp) {
+    html += `<div><b style="color:var(--${p.color})">${label(p)}</b> 天賦 ${p.talent|0}${p.stunned ? ` <span style="color:#d7a8ff">眩暈剩 ${p.stunned} 回合</span>` : ''}</div>`;
+    const sk = SKILL[p.type], lim = isLimit(p);
+    const row = (t, txt, cur) => `<div class="sk${cur?' cur':''}"><b>${t}</b> ${txt}</div>`;
+    if (lim) {
+      html += row('極限・一般', sk.ln, mode!=='ult') + row('極限・大招', sk.lu, mode==='ult');
+      if (sk.tr !== '無') html += row('極限特性', sk.tr, false);
+    } else {
+      html += row('大招', sk.ult, mode==='ult');
+      html += `<div class="sk" style="margin-top:6px;border-top:1px solid var(--border);padding-top:4px"><b>極限威能（需 ${LIMIT_COST} 點天賦）</b></div>`;
+      html += row('極限・一般', sk.ln, false) + row('極限・大招', sk.lu, false);
+      if (sk.tr !== '無') html += row('極限特性', sk.tr, false);
+    }
+  }
+  if (sess) html += `<div style="color:var(--gold);margin-top:6px">${sessText(sess)}</div>`;
+  $('statusExtra').innerHTML = html || '選擇棋子或暗棋';
+}
+
+// ==================== Turn flow ====================
+function select(r, c, keep) {
+  if (!keep && selected && selected.r===r && selected.c===c) { deselect(); return; }
+  selected = {r,c}; mode = 'normal';
+  possibleMoves = fogView(() => moveListFor(r,c));
+  render();
+  const p = board[r][c];
+  setStatus(p.stunned ? `${label(p)} 眩暈中，無法行動` : `已選擇 ${label(p)}，點擊目標移動/吃，或使用技能`);
+}
+function deselect() {
+  selected = null; possibleMoves = []; mode = 'normal';
+  render();
+}
+
+function flipPiece(r, c) {
+  const p = board[r][c];
+  if (!p || p.faceUp) return false;
+  reveal(r, c);
+  if (!firstFlipDone) {
+    firstFlipDone = true;
+    current = p.color;
+    if (vsAI) {
+      playerColor = aiFirstFlip ? opp(p.color) : p.color;
+      addLog(aiFirstFlip ? `對手翻到 ${sideName(p.color)} 方，你執 ${sideName(playerColor)} 方` : `你獲得 ${sideName(p.color)} 方`);
+    }
+    else addLog(`先手獲得 ${sideName(p.color)} 方`);
+  }
+  return true;
+}
+function doFlip(r, c) {
+  clearFlipFlags();
+  rec(`▶ ${!firstFlipDone ? (vsAI ? (aiFirstFlip ? '對手首翻' : '你首翻') : '首翻') : sideName(current) + ' 翻棋'} ${xy(r,c)}`);
+  flipPiece(r, c);
+  if (!sim) curPath.push([r,c,'to']);
+  endTurn();
+}
+
+function nextSess(res, info, wasSess) {
+  if (res.summon) { const s0 = { pos:{...res.pos}, kind:'summon' }; return sessActions(s0).length ? s0 : null; }
+  if (res.rally) {
+    const s0 = { pos:{...res.pos}, kind:'rally', budget:new Map(res.rally.map(x => [x, 2])) };
+    return sessActions(s0).length ? s0 : null;
+  }
+  if (wasSess && wasSess.kind === 'rally') {
+    const b = new Map(wasSess.budget), m = res.mover;
+    if (m) { const left = (b.get(m)||0) - 1; if (res.pos && board[res.pos.r][res.pos.c] === m && left > 0) b.set(m, left); else b.delete(m); }
+    let pos = null;
+    for (const [q, n] of [...b]) { const ps = posOf(q); if (!ps || q.stunned > 0 || n <= 0) { b.delete(q); continue; } if (!pos || q === m) pos = ps; }
+    if (!b.size || !pos) return null;
+    const s1 = { pos, kind:'rally', budget:b };
+    return sessActions(s1).length ? s1 : null;
+  }
+  if (!res.pos) return null;
+  const pos = res.pos, p = board[pos.r][pos.c];
+  if (!p) return null;
+  const lim = isLimit(p);
+  let s = null;
+  if (p.type==='cannon' && info.ult) {
+    if (!res.ateOwn && cannonChainActions(pos.r,pos.c).length) s = {pos, kind:'cannon'};   // 吃到隊友就停下；想提前停可按「結束回合」
+  } else if (lim && !info.ult) {
+    if (p.type === 'soldier') {
+      const steps = (wasSess && wasSess.kind==='soldier' ? wasSess.steps : 2) - 1 + (res.gain ? 2 : 0) + (res.bonus|0);
+      if (steps > 0) s = {pos, kind:'soldier', steps};
+    } else if (['horse','elephant','advisor'].includes(p.type) && res.gain) s = {pos, kind:'bonus'};
+  } else if (lim && info.ult) {
+    if (p.type==='horse' || p.type==='elephant') s = {pos, kind:'bonus'};
+    else if (p.type==='advisor' && res.gain) s = {pos, kind:'bonus'};
+  }
+  if (s && sessActions(s).length === 0) s = null;
+  return s;
+}
+
+function executeAction(a, ultFlag, revealed) {
+  clearFlipFlags();
+  if (fogOn() && !a.bump && !revealed && a.type !== 'dark') { const m = fogResolve(a, ultFlag); if (m.bump) { fogBump(m); return; } a = m; }
+  // 暗吃：先翻開目標並顯示翻牌動畫，稍等後再結算吃/被吃
+  const tgt = board[a.r][a.c];
+  if (!revealed && a.type==='dark' && tgt && !tgt.faceUp && revealDelay > 0) {
+    reveal(a.r, a.c);
+    busy = true; possibleMoves = []; selected = {...a.from};
+    render();
+    setStatus(fogOn() && !visionSet(playerColor).has(a.r*COLS+a.c) ? '對手翻開了一顆棋…' : `翻開 ${label(tgt)}…`);
+    const id = gameId;
+    setTimeout(() => { if (id !== gameId) return; busy = false; executeAction(a, ultFlag, true); }, revealDelay);
+    return;
+  }
+  const from = a.from, p = board[from.r][from.c];
+  const wasSess = sess;
+  rec(`▶ ${sideName(p.color)} ${label(p)}${xy(from.r,from.c)}→${xy(a.r,a.c)} ${ACT_NAME[a.type] || a.type}`
+    + (ultFlag && !(wasSess && wasSess.kind==='cannon') ? ' 【大招】' : '') + (isLimit(p) ? ' 【極限中】' : '') + (wasSess ? ' 〔連動〕' : '')
+    + `　天賦${p.talent|0}`);
+  const info = { type:p.type, ult: !!ultFlag || (!!wasSess && wasSess.kind==='cannon') };
+  if (ultFlag && !(wasSess && wasSess.kind==='cannon')) {
+    p.talent -= ULT_COST;
+    addLog(`${label(p)} 使用大招`);
+    if (!fogUnseen(p.color, from.r, from.c)) fx({t:'banner', text:`${sym(p)} 大招！`, cls:'ult', r:from.r, c:from.c});
+  }
+  p._fxLim = isLimit(p); p._fxUlt = info.ult;
+  const res = a.run();
+  notePath(from, res && res.pos ? res.pos : {r:a.r, c:a.c});
+  sess = null; selected = null; possibleMoves = []; mode = 'normal';
+  showCaptured();
+  const s = nextSess(res, info, wasSess);
+  if (s) {
+    sess = s; selected = {...s.pos};
+    if (s.kind === 'summon') mode = (res && res.summon) ? 'sum' : 'normal';
+    possibleMoves = fogView(() => sessActions(s));
+    if (s.kind === 'summon' && (!vsAI || current === playerColor)) possibleMoves = possibleMoves.filter(a => !!a.summon === (mode === 'sum'));
+    if (s.kind === 'rally' && (!vsAI || current === playerColor)) possibleMoves = possibleMoves.filter(a => a.from.r === s.pos.r && a.from.c === s.pos.c);
+    render();
+    setStatus(sessText(s));
+    if (vsAI && current !== playerColor) setTimeout(aiStep, aiDelay);
+  } else endTurn();
+}
+
+function sessText(s) {
+  if (s.kind === 'summon') { const b = board[s.pos.r][s.pos.c]; return `分身：還可再召喚 ${b ? deadSoldiers(b.color, b) : 0} 個（免費，不算步數；用右邊大招鈕切換「召喚／移動本體」）。本體照常有 2 步，分身跟著走，分身殺到人本體 +2 步`; }
+  if (s.kind === 'rally') return '號令中：點任一顆有步數的兵，走一步（各自還剩的步數顯示在棋子上），或按「結束回合」';
+  if (s.kind === 'soldier') return `連動技能：此兵還剩 ${s.steps} 步（吃到敵人再 +2 步），或按「結束回合」`;
+  if (s.kind === 'cannon') return '連吃中：可繼續跳吃，或按「結束回合」自己停下（吃到隊友會強制停下）';
+  return '獲得額外 1 步：可繼續行動，或按「結束回合」（途中也能用大招）';
+}
+function stepChip(p) {
+  if (sess && sess.kind === 'rally') { const n = sess.budget.get(p)|0; return n > 0 ? `剩${n}步` : ''; }
+  if (sess && board[sess.pos.r][sess.pos.c] === p) {
+    if (sess.kind==='rally') return `剩${sess.budget.get(p)|0}步`;
+    return sess.kind==='soldier' ? `剩${sess.steps}步` : sess.kind==='cannon' ? '連吃' : '+1步';
+  }
+  const sp = selPiece();
+  if (!sess && sp === p && p.type==='soldier' && isLimit(p) && p.stunned===0) return '2步';
+  return '';
+}
+function countSide(col) { if (ON.active) return ['general','advisor','elephant','chariot','horse','cannon','soldier'].reduce((s,t) => s + ON.alive(col, t), 0); return allPieces().filter(p => p.color===col).length; }
+function strength(col) {
+  return allPieces().filter(p => p.color===col).reduce((s,p) => s + RANK[p.type] + (p.talent|0), 0);
+}
+function finishGame(msg, winner) {
+  gameOver = true; selected = null; possibleMoves = []; sess = null; mode = 'normal';
+  addLog(msg); setStatus(msg); render();
+  { const rp = $('recPanel'); if (rp) rp.style.display = ''; }
+  if (winner === 'draw') { banner('和局', msg, 'draw'); return; }
+  if (winner) {
+    const lose = vsAI && playerColor && winner !== playerColor, fid = gameId;
+    setTimeout(() => {
+      if (fid !== gameId) return;
+      if (lose) { banner('敗　北', msg, 'lose'); flash('lose'); shake(true); rain(); }
+      else { banner('勝　利！', msg, 'win'); flash('win'); confetti(); }
+    }, 650);
+  }
+}
+function confetti() {
+  const cols = ['#ffd23f','#ff5bd6','#27e1ff','#7bff7b','#ff6b5b'];
+  for (let i=0; i<90; i++) {
+    const e = mk('i','confetti'); e.style.left = Math.random()*100 + 'vw'; e.style.background = cols[i%cols.length];
+    document.body.appendChild(e);
+    const a = e.animate([{transform:'translateY(-20px) rotate(0)',opacity:1},{transform:`translateY(105vh) translateX(${(Math.random()-.5)*200}px) rotate(${Math.random()*900}deg)`,opacity:1}],
+      {duration:2200+Math.random()*1800, delay:Math.random()*700, easing:'cubic-bezier(.3,.2,.6,1)', fill:'both'});
+    a.onfinish = () => e.remove();
+  }
+}
+function rain() {
+  for (let i=0; i<60; i++) {
+    const e = mk('i','drop'); e.style.left = Math.random()*100 + 'vw'; document.body.appendChild(e);
+    const a = e.animate([{transform:'translateY(-30px)',opacity:.8},{transform:'translateY(105vh)',opacity:.8}], {duration:900+Math.random()*700, delay:Math.random()*1200, fill:'both'});
+    a.onfinish = () => e.remove();
+  }
+}
+// 這一方是否「再也吃不到對方任何棋子」：沒有包、沒有可用天賦（天賦只能靠吃子取得），且每顆棋的一般技能都吃不到任何敵人
+function toothless(side) {
+  if (gameMode === 'guard') return false;
+  const mine = [], foes = [];
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) { const p = board[r][c]; if (!p) continue; (p.color===side ? mine : foes).push({p, r, c}); }
+  for (const {p} of mine) {
+    if (p.type === 'cannon') return false;
+    if ((p.talent|0) >= ULT_COST) return false;
+    for (const {p:t, r, c} of foes) if (capAt(p, t, r, c)) return false;
+  }
+  return true;
+}
+function adjudicate() {
+  const r = strength('red'), b = strength('black');
+  if (r === b) finishGame(`和局（棋力 ${r} : ${b}）`, 'draw');
+  else finishGame(`${r>b?'紅':'黑'}方以棋力優勢勝利（紅 ${r} : 黑 ${b}）`, r>b?'red':'black');
+}
+function hasAnyAction(col) {
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) { const q = board[r][c]; if (q && !q.faceUp && canFlipHere(col, r, c)) return true; }
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const p = board[r][c];
+    if (p && p.faceUp && p.color===col && moveListFor(r,c).length) return true;
+  }
+  return false;
+}
+
+function turnSweep() {
+  if (noAnim || typeof document.createElement !== 'function') return;
+  try {
+    const col = playerColor, red = col === 'red';
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:300;pointer-events:none;overflow:hidden';
+    const cols = red ? ['#e74c3c','#ff7b6b','#c0392b','#ffb3a8'] : ['#c3ccd6','#6d7886','#2b313b','#e8edf2'];
+    const bars = [[8,10],[19,6],[28,14],[41,8],[52,12],[63,6],[72,10],[84,8]];
+    bars.forEach(([top,h],i) => {
+      const e = document.createElement('div'), len = 40 + (i*37)%45, delay = (i*53)%260;
+      e.style.cssText = `position:absolute;left:0;top:${top}%;height:${h*0.5}vh;width:${len}vw;background:linear-gradient(90deg,transparent,${cols[i%4]} 30%,${cols[i%4]});border-radius:0 999px 999px 0;opacity:.9;transform:translateX(-110%)`;
+      wrap.appendChild(e);
+      e.animate([{ transform:'translateX(-110%)' }, { transform:`translateX(${100/len*100 + 10}%)` }], { duration:760, delay, easing:'cubic-bezier(.2,.7,.3,1)', fill:'both' });
+    });
+    const t = document.createElement('div');
+    t.textContent = `輪到你了　${sideName(col)}方`;
+    t.style.cssText = `position:absolute;left:50%;top:46%;white-space:nowrap;font-size:clamp(1.6rem,6vw,3rem);font-weight:900;letter-spacing:.2em;color:#fff;text-shadow:0 3px 0 ${red ? '#7a1f17' : '#0e1013'},0 0 18px rgba(0,0,0,.6);transform:translate(-50%,-50%)`;
+    wrap.appendChild(t);
+    t.animate([{ opacity:0, transform:'translate(-50%,-50%) scale(.8)' }, { opacity:1, transform:'translate(-50%,-50%) scale(1)', offset:.25 }, { opacity:1, transform:'translate(-50%,-50%) scale(1)', offset:.8 }, { opacity:0, transform:'translate(-50%,-50%) scale(1.05)' }], { duration:1200, easing:'ease-out' });
+    document.body.appendChild(wrap);
+    setTimeout(() => wrap.remove(), 1300);
+  } catch (e) {}
+}
+function endTurn() {
+  const prev = current;
+  sess = null; selected = null; possibleMoves = []; mode = 'normal';
+  // 眩暈、極限威能只在「自己」回合結束時倒數
+  for (const p of allPieces()) if (p.color===prev) { if (p.stunned>0) p.stunned--; if (p.limit>0) p.limit--; }
+  cleanClones();
+  try { const k = boardKey() + prev[0]; posSeen.set(k, (posSeen.get(k)||0) + 1); } catch (e) {}
+  showCaptured();
+
+  if (gameMode === 'guard' && !sim) {
+    const rg = captured.red.includes('general'), bg = captured.black.includes('general');
+    if (rg && bg) { finishGame('雙方的帥將同時被吃，和局','draw'); return; }
+    if (rg) { finishGame('黑方勝利！紅帥被吃','black'); return; }
+    if (bg) { finishGame('紅方勝利！黑將被吃','red'); return; }
+  }
+  const rl = countSide('red'), bl = countSide('black');
+  if (rl === 0) { finishGame('黑方勝利！紅方全滅','black'); return; }
+  if (bl === 0) { finishGame('紅方勝利！黑方全滅','red'); return; }
+
+  if (!sim && !allPieces().some(p => !p.faceUp)) {            // 暗棋都翻完後，一方永遠吃不到對方 → 另一方直接獲勝
+    const rt = toothless('red'), bt = toothless('black');
+    if (rt && !bt) { finishGame('黑方勝利！紅方已無法吃到黑方任何棋子','black'); return; }
+    if (bt && !rt) { finishGame('紅方勝利！黑方已無法吃到紅方任何棋子','red'); return; }
+  }
+  const tot = captured.red.length + captured.black.length;
+  if (tot !== lastCapTotal) { lastCapTotal = tot; noCap = 0; }
+  else if (!allPieces().some(p => !p.faceUp)) noCap++;
+  if (noCap >= NOCAP_LIMIT) { adjudicate(); return; }
+
+  if (!sim) { lastPath = curPath.length ? { color: prev, cells: curPath } : null; curPath = []; }
+  current = opp(prev);
+  turnNo++;
+  if (!sim) fullRec.push(`── 第${turnNo}回合結束，輪到${sideName(current)}方　盤面 ──\n` + boardText().trimEnd());
+  updateModeBadge();
+  if (!hasAnyAction(current)) {
+    passes++;
+    addLog(`${sideName(current)}方無棋可動，跳過`);
+    if (passes >= 2) { adjudicate(); return; }
+    endTurn(); return;
+  }
+  passes = 0;
+  render();
+  if (!sim && fogOn() && vsAI && current === playerColor) turnSweep();
+  if (vsAI && current !== playerColor) {
+    setStatus('AI 思考中…');
+    setTimeout(aiStep, aiDelay);
+  } else setStatus(`${sideName(current)}方回合`);
+}
+
+// ==================== Input ====================
+function onCellClick(r, c) {
+  if (!humanTurn()) return;
+  const p = board[r][c];
+
+  if (sess && sess.kind === 'rally') {      // 號令：可以點任何一顆還有步數的兵來走
+    if (p && p.faceUp && p.color === current && (sess.budget.get(p)|0) > 0) {
+      selected = {r,c};
+      possibleMoves = fogView(() => sessActions(sess)).filter(a => a.from.r === r && a.from.c === c);
+      mode = 'normal'; render(); return;
+    }
+    const mv = selected && possibleMoves.find(m => m.r===r && m.c===c && m.type!=='self');
+    if (mv) executeAction(mv, false);
+    return;
+  }
+  if (selected) {
+    const move = possibleMoves.find(m => m.r===r && m.c===c && m.type!=='self');
+    if (move) { executeAction(move, mode==='ult'); return; }
+    if (sess) return;
+    if (p && p.faceUp && p.color===current) { select(r,c); return; }
+    deselect(); return;
+  }
+  if (sess || !p) return;
+  if (!p.faceUp) {
+    if (!canFlipHere(current, r, c)) { setStatus('迷霧中：這格在視野外，只能翻亮區（自己棋子周圍一格）內的暗棋'); return; }
+    doFlip(r,c); return;
+  }
+  if (!firstFlipDone) return;
+  if (p.color === current) select(r,c);
+}
+
+$('btnUlt').addEventListener('click', () => {
+  if ($('btnUlt').disabled) return;
+  if (sess && sess.kind === 'summon') {
+    mode = mode === 'sum' ? 'normal' : 'sum';
+    possibleMoves = fogView(() => sessActions(sess)).filter(a => !!a.summon === (mode === 'sum'));
+    render(); setStatus(mode === 'sum' ? '點九宮格內的空格召喚分身（免費）' : '點相鄰格移動本體（召喚不算步數）'); return;
+  }
+  if (mode === 'ult') { if (sess) { mode = 'normal'; possibleMoves = fogView(() => sessActions(sess)); render(); } else select(selected.r, selected.c, true); return; }
+  const acts = fogView(() => ultActions(selected.r, selected.c));
+  if (!acts.length) { setStatus('目前沒有可用的大招目標'); return; }
+  if (acts.length === 1 && acts[0].type === 'self') { executeAction(acts[0], true); return; } // 象：直接施放
+  mode = 'ult'; possibleMoves = acts;
+  render();
+  setStatus(`${label(selPiece())} 大招：選擇目標（再按一次按鈕可取消，不扣點）`);
+});
+function activateLimit(pos) {
+  const p = pos && board[pos.r][pos.c];
+  if (gameOver || sess || !p || !p.faceUp || p.color!==current || (p.talent|0)<LIMIT_COST || isLimit(p)) return false;
+  p.talent -= LIMIT_COST;
+  p.limit = LIMIT_TURNS;
+  rec(`▶ ${sideName(p.color)} ${label(p)}${xy(pos.r,pos.c)} 啟動極限威能`);
+  addLog(`${label(p)} 進入極限威能！持續自己 ${LIMIT_TURNS} 回合`);
+  fx({t:'limit', r:pos.r, c:pos.c, sub:label(p)});
+  updateModeBadge();
+  select(pos.r, pos.c, true);
+  setStatus('極限威能啟動！此棋子的一般技能與大招全面強化');
+  return true;
+}
+$('btnLimit').addEventListener('click', () => { if (!$('btnLimit').disabled) activateLimit(selected); });
+$('btnEnd').addEventListener('click', () => { if (sess && humanTurn()) endTurn(); });
+$('btnNew').addEventListener('click', () => newGame(vsAI));
+$('btnVsAI').addEventListener('click', () => newGame(true));
+$('btn2P').addEventListener('click', () => newGame(false));
+$('btnCancel').addEventListener('click', () => { if (!sess) { deselect(); setStatus('已取消'); } });
+$('tilt').addEventListener('input', e => document.documentElement.style.setProperty('--tilt', e.target.value + 'deg'));
+$('helpBtn').addEventListener('click', () => $('helpModal').classList.add('show'));
+$('skillTable').innerHTML = Object.keys(SKILL).map(t => {
+  const s = SKILL[t];
+  return `<li><b>${NAME[t]}</b><br>大招：${s.ult}<br>極限・一般：${s.ln}<br>極限・大招：${s.lu}<br>極限特性：${s.tr}</li>`;
+}).join('');
+
+// ==================== AI（模擬 + 兩手預判）====================
+let sim = false;
+function snapshot() {
+  const cells = [];
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) { const p = board[r][c]; cells.push(p ? {p, f:{...p}} : null); }
+  return { cells, cap:{ red:captured.red.slice(), black:captured.black.slice() }, fl:floats.length, fq:fxq.length };
+}
+function restore(sn) {
+  let i = 0;
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const x = sn.cells[i++];
+    if (x) { Object.assign(x.p, x.f); board[r][c] = x.p; } else board[r][c] = null;
+  }
+  captured.red = sn.cap.red; captured.black = sn.cap.black; floats.length = sn.fl; fxq.length = sn.fq;
+}
+const pieceVal = p => RANK[p.type] + 1 + 2*(p.talent|0) + (isLimit(p) ? 1 : 0) + (gameMode==='guard' && p.type==='general' ? 60 : 0);
+// 對 me 的局面分數。開局時是暗棋的子一律用固定值，避免 AI 偷看暗棋
+function evalBoard(me, known) {
+  let v = 0;
+  for (const p of allPieces()) {
+    const sign = p.color===me ? 1 : -1;
+    const hidden = !p.faceUp || !known.has(p) && p._wasDark;
+    let val = hidden ? 4.5 : pieceVal(p) + (p.stunned>0 ? -1.2 : 0);
+    v += sign * val;
+  }
+  return v;
+}
+function knownSet() {
+  const k = new Set();
+  for (const p of allPieces()) { p._wasDark = !p.faceUp; if (p.faceUp) k.add(p); }
+  return k;
+}
+function darkPool() {
+  const pool = [];
+  for (const color of ['red','black']) for (const type of Object.keys(COUNT)) {
+    let n = COUNT[type] - captured[color].filter(t => t===type).length
+          - allPieces().filter(p => p.faceUp && p.color===color && p.type===type).length;
+    if (n > 0) pool.push({color, type, n});
+  }
+  return pool;
+}
+// 暗吃期望值（只用公開資訊：全副棋子 − 已翻開 − 已被吃）
+function darkEV(p, anyMode) {
+  const pool = darkPool(); let tot = 0, ev = 0;
+  for (const d of pool) {
+    tot += d.n;
+    let v;
+    const dv = RANK[d.type] + 1;
+    if (d.color === p.color) v = -dv;
+    else {
+      const stub = { type:d.type, color:d.color };
+      const can = (anyMode || p.type==='cannon') ? !immune(stub,p.type) : canCapture(p, stub);
+      if (can) v = dv + 2;
+      else if (canCapture(stub, p)) v = -pieceVal(p);
+      else v = 0;
+    }
+    ev += d.n * v;
+  }
+  return tot ? ev / tot : 0;
+}
+function worstReply(me, known) {
+  let worst = evalBoard(me, known);
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const p = board[r][c];
+    if (!p || !p.faceUp || p.color===me || p.stunned>0) continue;
+    for (const a of moveListFor(r,c)) {
+      if (a.type==='dark') continue;
+      const sn = snapshot();
+      try { a.run(); worst = Math.min(worst, evalBoard(me, known)); } catch(e) {}
+      restore(sn);
+    }
+  }
+  return worst;
+}
+function scoreAct(a, ult, deep) {
+  const me = current, from = a.from, p = board[from.r][from.c], t = board[a.r][a.c];
+  if (a.type==='dark' && t && !t.faceUp) {
+    const any = ult || (isLimit(p) && p.type!=='general' && p.type!=='cannon');
+    return darkEV(p, any) - (ult ? 2 : 0) + Math.random()*0.3;
+  }
+  const known = knownSet();
+  curPool = darkPool();
+  const undoD = determinize();                 // 模擬一律在「抽樣的世界」裡做，不能用暗棋的真實身分
+  const base = evalBoard(me, known);
+  const sn = snapshot();
+  let val;
+  sim = true;
+  try {
+    if (ult) p.talent -= ULT_COST;
+    a.run();
+    val = deep ? worstReply(me, known) : evalBoard(me, known);
+  } catch(e) { val = -99 + base; }
+  restore(sn); sim = false; undoD();
+  return val - base + Math.random()*0.3;
+}
+function aiStepEasy() {
+  if (gameOver || !vsAI || current===playerColor || busy) return;
+  if (sess) {
+    let lst = possibleMoves;
+    if (fogOn()) { const u = fogAIEnter(); try { lst = sessActions(sess).map(a => ({a, s:scoreAct(a,false,false)})); } finally { u(); } }
+    else lst = possibleMoves.map(a => ({a, s:scoreAct(a,false,false)}));
+    const c = lst.sort((x,y) => y.s - x.s);
+    if (!c.length || c[0].s < ((sess.kind==='soldier'||sess.kind==='rally') ? -1.5 : 0)) { endTurn(); return; }
+    executeAction(c[0].a, false);
+    return;
+  }
+  // 極限威能：有足夠天賦的非兵棋子，場上有敵方明棋時才開
+  const enemiesUp = allPieces().some(p => p.faceUp && p.color!==current);
+  if (enemiesUp && Math.random() < 0.6) {
+    const ready = allPieces().filter(p => p.faceUp && p.color===current && p.stunned===0 && !isLimit(p) && p.type!=='soldier' && (p.talent|0) >= LIMIT_COST);
+    if (ready.length) {
+      ready.sort((x,y) => (y.talent|0) - (x.talent|0));
+      for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) if (board[r][c]===ready[0]) activateLimit({r,c});
+    }
+  }
+  const cands = [];
+  const darkCount = allPieces().filter(p => !p.faceUp).length;
+  const undoE = fogAIEnter();
+  try {
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const p = board[r][c];
+    if (!p) continue;
+    if (!p.faceUp) { if (canFlipHere(current, r, c)) cands.push({ flip:{r,c}, s: 0.6 + Math.random()*0.4 + (darkCount>20 ? 0.4 : 0) }); continue; }
+    if (p.color !== current || p.stunned>0) continue;
+    for (const a of moveListFor(r,c)) { if (gameMode === 'guard' && a.type === 'dark' && p.type === 'general' && !isLimit(p) && darkPool().some(d => d.type === 'soldier' && d.color !== current && d.n > 0)) continue; cands.push({ a, ult:false, s:scoreAct(a,false,true) }); }
+    if ((p.talent|0) >= ULT_COST)
+      for (const a of ultActions(r,c)) if (a.type!=='self' || true) cands.push({ a, ult:true, s:scoreAct(a,true,true) });
+  }
+  } finally { undoE(); }
+  if (!cands.length) { endTurn(); return; }
+  cands.sort((x,y) => y.s - x.s);
+  const best = cands[0];
+  if (best.flip) doFlip(best.flip.r, best.flip.c);
+  else { selected = {...best.a.from}; executeAction(best.a, best.ult); }
+}
+
+// ==================== AI 難度：中等 / 困難 / 最難（v2）====================
+// 搜尋式 AI：決定化抽樣暗棋 + Minimax/alpha-beta + 暗吃機會節點 + 連動技能完整搜尋
+
+let aiLevel = 1;   // 1簡單 2中等 3困難 4最難
+try { const s = +localStorage.getItem('xqAiLevel'); if (s >= 1 && s <= 5) aiLevel = s; } catch (e) {}
+
+const AI_LEVELS = {
+  2: { name:'中等', depth:2, beams:[10],                    dets:1, budget:900,  top:99, noise:.25, S:2, qd:1, wd:{ width:2, max:3 } },
+  3: { name:'困難', depth:5, beams:[12,8,6,5],              dets:3, budget:2500, top:16, noise:.08, S:3, qd:1, wd:{ width:3, max:4 } },
+  4: { name:'最難', depth:14, beams:[24,18,14,12,10,8,8,6],    dets:6, budget:8000, top:16, noise:0,   S:5, qd:3, wd:{ width:5, max:8 } }
+};
+let deadline = 0, curPool = [], lastAn = null;
+const timeUp = () => performance.now() > deadline;
+
+function sampleIdent() {
+  let tot = 0;
+  for (const d of curPool) tot += d.n;
+  let x = Math.random() * tot;
+  for (const d of curPool) { x -= d.n; if (x <= 0) return d; }
+  return curPool[0] || { type:'soldier', color:'red' };
+}
+// 暗吃期望值（用快取的暗棋池）
+function darkEV2(p, anyMode) {
+  let tot = 0, ev = 0;
+  for (const d of curPool) {
+    tot += d.n;
+    const dv = RANK[d.type] + 1;
+    let v;
+    if (d.color === p.color) v = -dv;
+    else {
+      const stub = { type:d.type, color:d.color };
+      const can = (anyMode || p.type==='cannon') ? !immune(stub,p.type) : canCapture(p, stub);
+      v = can ? dv + 2 : (canCapture(stub, p) ? -pieceVal(p) : 0);
+    }
+    ev += d.n * v;
+  }
+  return tot ? ev / tot : 0;
+}
+
+// ---- 評估：快速版（只算子力與狀態，搜尋葉節點用）----
+function anyHidden() {
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) { const p = board[r][c]; if (p && !p.faceUp) return true; }
+  return false;
+}
+function evalFast(me) {
+  if (gameMode === 'guard') { if (captured[opp(me)].includes('general')) return 10000; if (captured[me].includes('general')) return -10000; }
+  let my = 0, op = 0, nm = 0, no = 0;
+  const guard = gameMode === 'guard', pcs = [];
+  let gme = null, gop = null;
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const p = board[r][c];
+    if (!p) continue;
+    if (guard && p.faceUp) { pcs.push(p, r, c); if (p.type === 'general') { if (p.color === me) gme = { p, r, c }; else gop = { p, r, c }; } }
+    let v;
+    if (!p.faceUp) v = 4.5;
+    else v = pieceVal(p) + (p.stunned>0 ? -0.9*Math.min(p.stunned,2) : 0) + (p.limit|0)*0.8
+           + ((p.talent|0) >= LIMIT_COST && !isLimit(p) ? 1.5 : 0);
+    if (gameMode === 'water' && p.faceUp && (r === waterR || c === waterC)) v -= Math.min(1.2, v*0.3);   // 水上的棋隨時可能被眩暈、殺、被任何敵棋吃掉
+    if (p.color === me) { my += v; nm++; } else { op += v; no++; }
+  }
+  if (no === 0) return 10000;
+  if (nm === 0) return -10000;
+  if (guard && gme && gop) {       // 護帥戰：能吃到對方帥將的棋越靠近越好；能吃到我方帥將的敵棋越靠近越糟
+    for (let i=0; i<pcs.length; i+=3) {
+      const p = pcs[i], r = pcs[i+1], c = pcs[i+2];
+      if (p.stunned > 0) continue;
+      const mine = p.color === me, tg = mine ? gop : gme;
+      if (p.type !== 'cannon' && !canCapture(p, tg.p)) continue;
+      const d = Math.abs(r-tg.r) + Math.abs(c-tg.c);
+      if (d === 0) continue;
+      const w = 7 / d;
+      if (mine) my += w; else op += w;
+    }
+  }
+  return (my-op) * (1 + Math.max(0, 32-nm-no)/32*0.6);
+}
+// 完整版：再加機動性與威脅（只在根節點排序用）
+function evalPlus(me) {
+  const base = evalFast(me);
+  if (Math.abs(base) > 5000) return base;
+  let mob = 0, thr = 0;
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const p = board[r][c];
+    if (p && p.faceUp && !(p.stunned>0)) {
+      const L = moveListFor(r,c), sg = p.color===me ? 1 : -1;
+      mob += sg * L.length;
+      for (const a of L) if (a.type==='capture') { const v = board[a.r][a.c]; if (v) thr += sg * pieceVal(v) * 0.12; }
+    }
+  }
+  return base + 0.08*mob + thr;
+}
+
+// ---- 輕量快照（比整盤物件展開快很多）----
+function snapF() {
+  const n = ROWS*COLS, ps = new Array(n), f = new Array(n*6);
+  let i = 0;
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++, i++) {
+    const p = board[r][c]; ps[i] = p;
+    if (p) { const j = i*6; f[j]=p.type; f[j+1]=p.color; f[j+2]=p.faceUp; f[j+3]=p.stunned; f[j+4]=p.talent; f[j+5]=p.limit; }
+  }
+  return { ps, f, cr:captured.red.slice(), cb:captured.black.slice(), fl:floats.length, fq:fxq.length };
+}
+function restF(sn) {
+  let i = 0;
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++, i++) {
+    const p = sn.ps[i];
+    if (p) { const j = i*6; p.type=sn.f[j]; p.color=sn.f[j+1]; p.faceUp=sn.f[j+2]; p.stunned=sn.f[j+3]; p.talent=sn.f[j+4]; p.limit=sn.f[j+5]; }
+    board[r][c] = p;
+  }
+  captured.red = sn.cr.slice(); captured.black = sn.cb.slice(); floats.length = sn.fl; fxq.length = sn.fq;
+}
+
+// ---- 一整個回合的選項（含：極限威能啟動後再行動、大招）----
+function genTurns(side) {
+  const out = [];
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const p = board[r][c];
+    if (!p || !p.faceUp || p.color!==side || p.stunned>0) continue;
+    for (const a of moveListFor(r,c)) out.push({ a, ult:false, lim:false });
+    if ((p.talent|0) >= ULT_COST) for (const a of ultActions(r,c)) out.push({ a, ult:true, lim:false });
+    if ((p.talent|0) >= LIMIT_COST && !isLimit(p)) {
+      const sn = snapF();
+      p.talent -= LIMIT_COST; p.limit = LIMIT_TURNS;
+      for (const a of moveListFor(r,c)) out.push({ a, ult:false, lim:true });
+      if ((p.talent|0) >= ULT_COST) for (const a of ultActions(r,c)) out.push({ a, ult:true, lim:true });
+      restF(sn);
+    }
+  }
+  return out;
+}
+function finishTurn(side) {
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const q = board[r][c];
+    if (q && q.color===side) { if (q.stunned>0) q.stunned--; if (q.limit>0) q.limit--; }
+  }
+  cleanClones();
+}
+
+// 快速模擬（連動技能用貪婪續打）：用在排序與靜態搜尋
+function playTurn(side, t) {
+  const from = t.a.from, p = board[from.r][from.c];
+  if (t.lim) { p.talent -= LIMIT_COST; p.limit = LIMIT_TURNS; }
+  if (t.ult) p.talent -= ULT_COST;
+  const ptype = p.type;
+  let res = t.a.run();
+  let s = nextSess(res, { type:ptype, ult:t.ult }, null), g = 0;
+  while (s && g++ < 6) {
+    const acts = sessActions(s).filter(a => a.type !== 'dark');
+    const stopV = evalFast(side);
+    let best = null, bv = -1e9;
+    for (const x of acts) {
+      const sn = snapF(); let v;
+      try { x.run(); v = evalFast(side); } catch (e) { v = -1e9; }
+      restF(sn);
+      if (v > bv) { bv = v; best = x; }
+    }
+    const need = (s.kind==='soldier'||s.kind==='rally') ? bv >= stopV-1.5 : bv > stopV+0.01;
+    if (!best || !need) break;
+    const ws = s;
+    res = best.run();
+    s = nextSess(res, { type:ptype, ult: ws.kind==='cannon' }, ws);
+  }
+  finishTurn(side);
+}
+
+// ---- 連動技能完整搜尋 ----
+function chain(side, s, g, cont, me, wd, ptype) {
+  if (!s) { finishTurn(side); return cont(); }
+  const maxi = side === me;
+  let sn = snapF();
+  finishTurn(side);
+  let best = cont();
+  restF(sn);
+  if (g >= wd.max) return best;
+  const sc = [];
+  for (const a of sessActions(s)) {
+    if (a.type === 'dark') continue;
+    sn = snapF(); let v;
+    try { a.run(); v = evalFast(me); } catch (e) { v = maxi ? -1e5 : 1e5; }
+    restF(sn); sc.push({ a, v });
+  }
+  sc.sort((x,y) => maxi ? y.v-x.v : x.v-y.v);
+  for (const x of sc.slice(0, wd.width)) {
+    if (timeUp()) break;
+    sn = snapF();
+    const res = x.a.run();
+    const s2 = nextSess(res, { type:ptype, ult: s.kind==='cannon' }, s);
+    const v = chain(side, s2, g+1, cont, me, wd, ptype);
+    restF(sn);
+    if (maxi ? v > best : v < best) best = v;
+  }
+  return best;
+}
+function turnValue(side, t, me, cont, wd) {
+  const from = t.a.from, p = board[from.r][from.c];
+  if (t.lim) { p.talent -= LIMIT_COST; p.limit = LIMIT_TURNS; }
+  if (t.ult) p.talent -= ULT_COST;
+  const ptype = p.type;
+  const res = t.a.run();
+  const s = nextSess(res, { type:ptype, ult:t.ult }, null);
+  return chain(side, s, 0, cont, me, wd, ptype);
+}
+
+// 暗吃＝機會節點：目標身分依暗棋池抽樣，取平均
+function darkValue(side, t, depth, alpha, beta, me, cfg, ply, S) {
+  const tg = board[t.a.r][t.a.c];
+  if (!tg || tg.faceUp) return null;
+  const o = { type:tg.type, color:tg.color };
+  const cont = () => ab(opp(side), depth-1, alpha, beta, me, cfg, ply+1);
+  let sum = 0, n = 0;
+  for (let i=0; i<S; i++) {
+    const id = sampleIdent(); tg.type = id.type; tg.color = id.color;
+    const sn = snapF(); let v = null;
+    try { v = turnValue(side, t, me, cont, cfg.wd); } catch (e) {}
+    restF(sn);
+    if (v !== null && !timeUp()) { sum += v; n++; }
+  }
+  tg.type = o.type; tg.color = o.color;
+  return n ? sum/n : null;
+}
+
+// ---- 靜態搜尋：葉節點後只延伸「吃子」，避免在交換中途停下 ----
+function qs(side, alpha, beta, me, qd) {
+  const stand = evalFast(me);
+  if (qd <= 0 || Math.abs(stand) > 5000 || timeUp()) return stand;
+  const maxi = side === me;
+  let best = stand;
+  if (maxi) { if (best > alpha) alpha = best; } else { if (best < beta) beta = best; }
+  if (alpha >= beta) return best;
+  const caps = [];
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const p = board[r][c];
+    if (!p || !p.faceUp || p.color!==side || p.stunned>0) continue;
+    for (const a of moveListFor(r,c)) {
+      if (a.type !== 'capture') continue;
+      const v = board[a.r][a.c];
+      if (v) caps.push({ a, s: pieceVal(v)*10 - RANK[p.type] });
+    }
+  }
+  caps.sort((x,y) => y.s - x.s);
+  for (let i=0; i<caps.length && i<5; i++) {
+    const sn = snapF(); let v;
+    try { playTurn(side, { a:caps[i].a, ult:false, lim:false }); v = qs(opp(side), alpha, beta, me, qd-1); }
+    catch (e) { v = stand; }
+    restF(sn);
+    if (maxi) { if (v > best) best = v; if (best > alpha) alpha = best; }
+    else      { if (v < best) best = v; if (best < beta)  beta  = best; }
+    if (alpha >= beta) break;
+  }
+  return best;
+}
+
+// ---- 走法排序（不必模擬）：PV 走法 > 吃大子 > 大招 > 歷史好手 ----
+let tt = new Map(), ttm = new Map(), hist = new Map();
+function ttClear() { tt.clear(); ttm.clear(); }
+function boardKey() {
+  let k = '';
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const p = board[r][c];
+    k += p ? (p.faceUp ? (p.color==='red'?'R':'B') + RANK[p.type] + ',' + (p.stunned|0) + (p.limit|0) + (p.talent|0) : 'X') + ';' : '.;';
+  }
+  return k;
+}
+function mkey(t) {
+  const a = t.a;
+  return ((a.from.r*COLS + a.from.c) * (ROWS*COLS) + a.r*COLS + a.c) * 4 + (t.ult?2:0) + (t.lim?1:0);
+}
+function ordScore(t, pv) {
+  const a = t.a, k = mkey(t);
+  let s = 0;
+  if (k === pv) s += 1e4;
+  if (a.type === 'capture') {
+    const v = board[a.r][a.c], att = board[a.from.r][a.from.c];
+    s += (v ? pieceVal(v)*10 : 0) - (att ? RANK[att.type] : 0);
+  } else if (a.type === 'special' || a.type === 'self') s += 2;
+  if (t.ult) s += 4;
+  if (t.lim) s += 1;
+  return s + (hist.get(k)||0) * 0.01;
+}
+
+// ---- Minimax + alpha-beta + 置換表 + 走法排序 + 靜態搜尋 ----
+function ab(side, depth, alpha, beta, me, cfg, ply) {
+  const st = evalFast(me);
+  if (Math.abs(st) > 5000) return st > 0 ? st - ply : st + ply;     // 越快贏越好、越晚輸越好
+  if (timeUp()) return st;
+  if (depth <= 0) return qs(side, alpha, beta, me, cfg.qd);
+  const key = side[0] + depth + '|' + boardKey();
+  const hit = tt.get(key);
+  if (hit !== undefined) return hit;
+  const pv = ttm.get(key);
+  const a0 = alpha, b0 = beta;
+  const maxi = side === me;
+  const hid = anyHidden();
+  let best = hid ? st : (maxi ? -Infinity : Infinity), bestK = null;
+  if (hid) { if (maxi) alpha = Math.max(alpha, best); else beta = Math.min(beta, best); if (alpha >= beta) return best; }
+  const upd = (v, k) => {
+    if (maxi) { if (v > best) { best = v; bestK = k; } if (best > alpha) alpha = best; }
+    else      { if (v < best) { best = v; bestK = k; } if (best < beta)  beta  = best; }
+  };
+  const sc = [], dk = [];
+  for (const t of genTurns(side)) {
+    if (t.a.type === 'dark') {
+      const p = board[t.a.from.r][t.a.from.c];
+      const ev = darkEV2(p, t.ult) - (t.ult ? 2 : 0);
+      dk.push({ t, s: ev });
+      continue;
+    }
+    let s;
+    if (ply === 0) {                       // 第一層：用 1 手模擬分數排序（節點少，值得）
+      const sn = snapF();
+      try { playTurn(side, t); s = evalFast(me); } catch (e) { s = maxi ? -1e5 : 1e5; }
+      restF(sn);
+      if (!maxi) s = -s;
+      s += ordScore(t, pv) * 0.001;
+    } else s = ordScore(t, pv);
+    sc.push({ t, s });
+  }
+  sc.sort((x,y) => y.s - x.s);
+  dk.sort((x,y) => y.s - x.s);
+  const cont = () => ab(opp(side), depth-1, alpha, beta, me, cfg, ply+1);
+  const lim = cfg.beams[ply] || 5;
+  for (let i=0; i<sc.length && i<lim; i++) {
+    const t = sc[i].t;
+    const sn = snapF(); let v;
+    try { v = turnValue(side, t, me, cont, cfg.wd); } catch (e) { v = st; }
+    restF(sn);
+    const k = mkey(t);
+    upd(v, k);
+    if (alpha >= beta) { hist.set(k, (hist.get(k)||0) + depth*depth); break; }
+    if (timeUp()) break;
+  }
+  if (alpha < beta && !timeUp()) {
+    for (const d of dk.slice(0,2)) {
+      const v = darkValue(side, d.t, depth, alpha, beta, me, cfg, ply, 2);
+      if (v !== null) upd(v, null);
+      if (alpha >= beta) break;
+    }
+  }
+  if (!isFinite(best)) best = st;
+  if (bestK !== null) ttm.set(key, bestK);
+  if (best > a0 && best < b0 && !timeUp() && Math.abs(best) < 5000) tt.set(key, best);
+  return best;
+}
+
+// 決定化：依「全副棋子 − 已翻開 − 已被吃」隨機指派暗棋身分（合法抽樣，不偷看）；回傳還原函式
+function determinize() {
+  const hid = allPieces().filter(p => !p.faceUp);
+  const saved = hid.map(p => ({ p, type:p.type, color:p.color }));
+  const pool = [];
+  for (const d of curPool) for (let i=0; i<d.n; i++) pool.push({ color:d.color, type:d.type });
+  for (let i=pool.length-1; i>0; i--) { const j = Math.floor(Math.random()*(i+1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  hid.forEach((p,i) => {
+    const x = pool[i] || { color: Math.random()<.5 ? 'red' : 'black', type:'soldier' };
+    p.type = x.type; p.color = x.color;
+  });
+  return () => saved.forEach(s => { s.p.type = s.type; s.p.color = s.color; });
+}
+
+// 回合起手選項的價值（remaining = 搜尋深度，含自己這一手）
+function rootVal(t, depth, me, cfg, S) {
+  const cont = () => {
+    const e = evalFast(me);
+    return Math.abs(e) > 5000 ? e : ab(opp(me), depth-1, -Infinity, Infinity, me, cfg, 0);
+  };
+  if (t.a.type === 'dark') {
+    const tg = board[t.a.r][t.a.c];
+    if (!tg || tg.faceUp) return null;
+    const o = { type:tg.type, color:tg.color };
+    let sum = 0, n = 0;
+    for (let i=0; i<S; i++) {
+      const id = sampleIdent(); tg.type = id.type; tg.color = id.color;
+      const sn = snapF(); let v = null;
+      try { v = turnValue(me, t, me, cont, cfg.wd); } catch (e) {}
+      restF(sn);
+      if (v !== null && !timeUp()) { sum += v; n++; }
+    }
+    tg.type = o.type; tg.color = o.color;
+    return n ? sum/n : null;
+  }
+  const sn = snapF(); let v = null;
+  try { v = turnValue(me, t, me, cont, cfg.wd); } catch (e) {}
+  restF(sn);
+  return timeUp() ? null : v;
+}
+
+// 翻開一格的風險：依暗棋池估算。翻出我方棋時，鄰近的敵方明棋（依階級）能否吃掉它；
+// 翻出敵方棋時，我方鄰近棋能吃它（好事）或它能威脅我方鄰近棋。數字越大越危險，負值代表有利。
+function flipRisk(r, c, me) {
+  let risk = 0;
+  const tot = curPool.reduce((a,d) => a + d.n, 0) || 1;
+  for (const d of curPool) {
+    const stub = { type:d.type, color:d.color }, w = d.n / tot, dv = RANK[d.type] + 1;
+    for (const [dr,dc] of DIRS4) {
+      const nr = r+dr, nc = c+dc;
+      if (!inBound(nr,nc)) continue;
+      const q = board[nr][nc];
+      if (!q || !q.faceUp || q.stunned > 0) continue;
+      if (d.color === me) {
+        if (q.color !== me && canCapture(q, stub)) risk += w * dv * 0.9;
+      } else if (q.color === me) {
+        if (canCapture(q, stub)) risk -= w * (dv + 1) * 0.6;
+        else if (canCapture(stub, q)) risk += w * pieceVal(q) * 0.5;
+      }
+    }
+  }
+  return risk;
+}
+// 平手時的決勝參考：我方棋靠近敵人、能威脅敵棋＝進展；回到已出現過的局面＝重複
+function tieInfo(me, t) {
+  if (t.a.type === 'dark') return { prog: 0, rep: 0 };   // 暗吃的結果取決於暗棋真實身分，不能拿來當參考
+  const undoD = determinize();                           // 其他走法若會翻開暗棋，也只能在抽樣世界裡模擬
+  const sn = snapF(); let prog = 0, key = '';
+  try {
+    playTurn(me, t);
+    key = boardKey() + me[0];
+    const mine = [], theirs = [];
+    for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+      const p = board[r][c];
+      if (p && p.faceUp) (p.color===me ? mine : theirs).push({ r, c, p });
+    }
+    for (const m of mine) {
+      if (m.p.stunned > 0 || m.p.type === 'general') continue;
+      let d = 99;
+      for (const e of theirs) d = Math.min(d, Math.abs(m.r-e.r) + Math.abs(m.c-e.c));
+      if (d < 99) prog -= 0.02 * d;
+      for (const a of moveListFor(m.r, m.c)) if (a.type === 'capture') prog += 0.03;
+    }
+  } catch (e) {}
+  restF(sn); undoD();
+  prog = Math.max(-0.3, Math.min(0.3, prog));
+  return { prog, rep: Math.min(2, posSeen.get(key) || 0) };
+}
+
+function aiThink(cfg) {
+  const me = current, t0 = performance.now();
+  curPool = darkPool(); hist.clear();
+  const hid = allPieces().some(p => !p.faceUp);
+  repRoot = true; let turns; try { turns = genTurns(me); } finally { repRoot = false; }
+  if (gameMode === 'guard' && curPool.some(d => d.type === 'soldier' && d.color !== me && d.n > 0)) {     // 暗棋裡還有會吃帥將的敵兵：帥/將不去暗吃
+    const safe = turns.filter(t => !(t.a.type === 'dark' && board[t.a.from.r][t.a.from.c].type === 'general' && !isLimit(board[t.a.from.r][t.a.from.c])));
+    let canFlip = false;
+    for (let r=0; r<ROWS && !canFlip; r++) for (let c=0; c<COLS; c++) { const q = board[r][c]; if (q && !q.faceUp && canFlipHere(me, r, c)) { canFlip = true; break; } }
+    if (safe.length || canFlip) turns = safe;      // 沒有別的好選擇時，寧可翻棋，也不讓帥將去賭暗吃
+  }
+  let base;
+  {                                            // 排序用的快速評估也在「抽樣出來的世界」裡做，不能用暗棋的真實身分
+    const undo0 = determinize();
+    try {
+      base = evalPlus(me);
+      for (const t of turns) {
+        if (t.a.type === 'dark') { t.q = base + darkEV2(board[t.a.from.r][t.a.from.c], t.ult) - (t.ult ? 2 : 0); continue; }
+        const sn = snapF();
+        try { playTurn(me, t); t.q = evalPlus(me); } catch (e) { t.q = -1e9; }
+        restF(sn);
+      }
+    } finally { undo0(); }
+  }
+  turns.sort((a,b) => b.q - a.q);
+
+  // 第一階段：深度2 快速排名（所有選項）
+  const v1 = new Map(); let pass1 = base;
+  let undo = determinize();
+  ttClear();
+  deadline = t0 + Math.max(250, cfg.budget * (cfg.depth > 2 ? 0.12 : 1));
+  try {
+    if (hid) pass1 = ab(opp(me), 1, -Infinity, Infinity, me, cfg, 0);
+    for (const t of turns) {
+      if (timeUp()) break;
+      const v = rootVal(t, 2, me, cfg, cfg.S);
+      if (v !== null) v1.set(t, v);
+    }
+  } finally { undo(); }
+  const ranked = turns.filter(t => v1.has(t)).sort((a,b) => v1.get(b) - v1.get(a));
+
+  // 第二階段：迭代加深（每一層都完整算完才採用，確保各選項用同一深度比較）
+  let deep = null;
+  if (cfg.depth > 2 && ranked.length) {
+    let roots = ranked.slice(0, cfg.top);
+    const idEnd = t0 + cfg.budget * 0.78;
+    for (let d=3; d<=cfg.depth; d++) {
+      const sum = new Map(), cnt = new Map();
+      let ok = true, pS = 0, pC = 0;
+      for (let k=0; k<cfg.dets && ok; k++) {
+        const un = determinize();
+        ttClear(); deadline = idEnd;
+        try {
+          if (hid) { const v = ab(opp(me), d-1, -Infinity, Infinity, me, cfg, 0); if (timeUp()) ok = false; else { pS += v; pC++; } }
+          for (const t of roots) {
+            if (!ok) break;
+            const v = rootVal(t, d, me, cfg, cfg.S);
+            if (timeUp()) { ok = false; break; }
+            if (v !== null) { sum.set(t, (sum.get(t)||0)+v); cnt.set(t, (cnt.get(t)||0)+1); }
+          }
+        } finally { un(); }
+      }
+      if (!ok) break;
+      deep = { depth:d, sum, cnt, pS, pC };
+      roots = roots.filter(t => cnt.get(t)).sort((a,b) => sum.get(b)/cnt.get(b) - sum.get(a)/cnt.get(a));
+    }
+  }
+
+  // 翻棋候選（前3個位置）
+  const cells = [];
+  if (hid) {
+    for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+      const p = board[r][c];
+      if (!p || p.faceUp || !canFlipHere(me, r, c)) continue;
+      const s = -flipRisk(r, c, me) + Math.random()*0.2;
+      cells.push({ r, c, s, sum:0, cnt:0 });
+    }
+    cells.sort((a,b) => b.s - a.s);
+  }
+  const fcs = cells.slice(0, 4);
+  if (deep && fcs.length) {                     // 翻棋也當成機會節點：真的翻開、看對手最佳回應，多組抽樣平均
+    const fEnd = t0 + cfg.budget;
+    for (let k=0; k<cfg.dets; k++) {
+      if (performance.now() > fEnd) break;
+      const un = determinize();
+      ttClear(); deadline = fEnd;
+      try {
+        for (const cl of fcs) {
+          if (timeUp()) break;
+          const p = board[cl.r][cl.c], sn = snapF();
+          p.faceUp = true;
+          let v = null;
+          try { v = ab(opp(me), deep.depth-1, -Infinity, Infinity, me, cfg, 0); } catch (e) {}
+          restF(sn);
+          if (v !== null && !timeUp()) { cl.sum += v; cl.cnt++; }
+        }
+      } finally { un(); }
+    }
+  }
+
+  lastAn = { ranked, v1, deep, fcs, pass: (deep && deep.pC) ? deep.pS/deep.pC : pass1 };
+  let bestScore = -Infinity, best = null;
+  const consider = (s, item) => { s += (Math.random()-.5)*2*cfg.noise; if (s > bestScore) { bestScore = s; best = item; } };
+  for (const t of ranked) {
+    let v = null;
+    if (deep) { if (deep.cnt.get(t)) v = deep.sum.get(t)/deep.cnt.get(t); }
+    else v = v1.get(t);
+    if (v === null) continue;
+    { const ti = tieInfo(me, t); v += ti.prog - 0.5 * ti.rep; }
+    consider(v, { t });
+  }
+  if (hid && cells.length) {
+    const good = fcs.filter(c => c.cnt >= Math.max(1, Math.floor(cfg.dets/2)));
+    if (deep && good.length) {
+      for (const c of good) consider(c.sum/c.cnt, { flip:{ r:c.r, c:c.c } });
+    } else {
+      const passAvg = deep && deep.pC ? deep.pS/deep.pC : pass1;
+      consider(passAvg + 0.35 + cells[0].s, { flip:{ r:cells[0].r, c:cells[0].c } });
+    }
+  }
+  return best || (turns.length ? { t:turns[0] } : null);
+}
+
+// 連動技能中：用同一套搜尋決定「停手」或「續打哪一步」
+function aiSessDecide(cfg) {
+  const me = current, t0 = performance.now();
+  curPool = darkPool();
+  const s0 = sess, p0 = selPiece(), ptype = p0.type;
+  const opts = [null].concat(possibleMoves);     // null = 停手
+  const sum = opts.map(() => 0), cnt = opts.map(() => 0);
+  const dets = Math.min(cfg.dets, 3), bud = cfg.budget * 0.6;
+  const cont = () => {
+    const e = evalFast(me);
+    return Math.abs(e) > 5000 ? e : ab(opp(me), cfg.depth-1, -Infinity, Infinity, me, cfg, 0);
+  };
+  for (let d=0; d<dets; d++) {
+    const undo = determinize();
+    ttClear();
+    deadline = t0 + bud*(d+1)/dets;
+    try {
+      opts.forEach((a, i) => {
+        if (timeUp()) return;
+        const sn = snapF(); let v = null;
+        try {
+          if (!a) { finishTurn(me); v = cont(); }
+          else if (a.type === 'dark') {
+            const tg = board[a.r][a.c];
+            if (tg && !tg.faceUp) {
+              const o = { type:tg.type, color:tg.color }, id = sampleIdent();
+              tg.type = id.type; tg.color = id.color;
+              const sn2 = snapF();
+              try {
+                const res = a.run();
+                v = chain(me, nextSess(res, { type:ptype, ult:s0.kind==='cannon' }, s0), 1, cont, me, cfg.wd, ptype);
+              } catch (e) {}
+              restF(sn2); tg.type = o.type; tg.color = o.color;
+            }
+          } else {
+            const res = a.run();
+            v = chain(me, nextSess(res, { type:ptype, ult:s0.kind==='cannon' }, s0), 1, cont, me, cfg.wd, ptype);
+          }
+        } catch (e) { v = null; }
+        restF(sn);
+        if (v !== null && !timeUp()) { sum[i] += v; cnt[i]++; }
+      });
+    } finally { undo(); }
+  }
+  let bi = 0, bv = -Infinity;
+  opts.forEach((a, i) => { if (!cnt[i]) return; let v = sum[i]/cnt[i]; if (i === 0) v += 0.01; if (v > bv) { bv = v; bi = i; } });
+  return opts[bi];
+}
+
+function aiStepSmart() {
+  const cfg = AI_LEVELS[aiLevel];
+  if (sess) {
+    let choice = null;
+    sim = true;
+    const undoF = fogAIEnter(), pm0 = possibleMoves;
+    try { if (fogOn()) possibleMoves = sessActions(sess); choice = aiSessDecide(cfg); } finally { possibleMoves = pm0; undoF(); sim = false; }
+    if (choice) executeAction(choice, false); else endTurn();
+    return;
+  }
+  let dec = null;
+  sim = true;
+  const undoF2 = fogAIEnter();
+  try { dec = aiThink(cfg); } finally { undoF2(); sim = false; }
+  if (!dec) { endTurn(); return; }
+  if (dec.flip) { doFlip(dec.flip.r, dec.flip.c); return; }
+  const t = dec.t;
+  if (t.lim) activateLimit(t.a.from);
+  selected = { ...t.a.from };
+  executeAction(t.a, t.ult);
+}
+
+// ==================== 對手：Claude（網頁呼叫 Claude 決定每一步）====================
+let claudeBusy = false;
+const stripTags = s => String(s).replace(/<[^>]*>/g, '');
+
+function descAct(a, ult, lim, fromPos) {
+  const f = a.from || fromPos, p = board[f.r][f.c], tg = board[a.r][a.c];
+  let what;
+  if (a.type === 'dark') what = '暗吃（翻開並結算）';
+  else if (a.type === 'capture') what = '吃 ' + (tg ? label(tg) : '');
+  else if (a.type === 'move') what = '移動';
+  else what = '技能' + (tg ? (tg.faceUp ? '（目標格有 ' + label(tg) + '）' : '（目標格是暗棋）') : '');
+  return `${sym(p)}${xy(f.r,f.c)}→${xy(a.r,a.c)} ${what}${ult ? ' 【大招】' : ''}${lim ? ' 【先開極限威能】' : ''}`;
+}
+function boardText() {
+  let o = '　x：' + [...Array(COLS).keys()].join('  ') + '\n';
+  for (let r=0; r<ROWS; r++) {
+    o += 'y' + r + '：';
+    for (let c=0; c<COLS; c++) { const p = board[r][c]; o += (!p ? (isWater(r,c) ? '～' : '．') : !p.faceUp ? '？' : sym(p)) + (c<COLS-1 ? ' ' : ''); }
+    o += '\n';
+  }
+  return o;
+}
+function buildClaudeCtx(me, engSess) {
+  curPool = darkPool();
+  const undoD = determinize();                 // 任何模擬都在抽樣世界裡做，避免把暗棋真實身分帶進提示
+  try { return buildClaudeCtxInner(me, engSess); } finally { undoD(); }
+}
+function buildClaudeCtxInner(me, engSess) {
+  curPool = darkPool();
+  const base = evalFast(me);
+  const inSess = !!sess;
+  const an = inSess ? null : lastAn;
+  const pos = inSess ? sess.pos : null;
+  let opts = [], flipLines = [];
+  if (inSess) {
+    for (const a of sessActions(sess)) {
+      const t = { a, ult:false, lim:false };
+      if (a.type === 'dark') { const f = a.from || pos; t.h = darkEV2(board[f.r][f.c], false); t.hk = '期望'; }
+      else { const sn = snapF(); try { a.run(); t.h = evalFast(me) - base; } catch (e) { t.h = -99; } restF(sn); t.hk = '局面'; }
+      if (engSess && a === engSess) t.star = true;
+      opts.push(t);
+    }
+    opts.sort((x,y) => y.h - x.h);
+  } else if (an && an.ranked.length) {
+    const val = t => (an.deep && an.deep.cnt.get(t)) ? an.deep.sum.get(t)/an.deep.cnt.get(t) : null;
+    const deepList = an.ranked.filter(t => val(t) !== null).sort((a,b) => val(b) - val(a));
+    const shallow = an.ranked.filter(t => val(t) === null);
+    const bestV = deepList.length ? val(deepList[0]) : (shallow.length ? an.v1.get(shallow[0]) : 0);
+    an.bestAbs = bestV;
+    deepList.forEach(t => { t.eng = val(t) - bestV; t.depthTag = '深搜'; });
+    shallow.forEach(t => { t.eng = an.v1.get(t) - bestV; t.depthTag = '淺搜'; });
+    opts = deepList.slice(0, 26).concat(shallow.sort((a,b) => b.eng - a.eng).slice(0, Math.max(0, 30 - Math.min(26, deepList.length))));
+    if (an.fcs) for (const c of an.fcs) if (c.cnt > 0) flipLines.push({ r:c.r, c:c.c, eng: c.sum/c.cnt - bestV });
+  } else {                                    // 引擎沒有結果：退回粗略提示
+    repRoot = true; const gt = (() => { try { return genTurns(me); } finally { repRoot = false; } })();
+    for (const t of gt) {
+      if (t.a.type === 'dark') { t.h = darkEV2(board[t.a.from.r][t.a.from.c], t.ult) - (t.ult ? 2 : 0); t.hk = '期望'; }
+      else { const sn = snapF(); try { playTurn(me, t); t.h = evalFast(me) - base; } catch (e) { t.h = -99; } restF(sn); t.hk = '局面'; }
+      opts.push(t);
+    }
+    opts.sort((x,y) => y.h - x.h); opts = opts.slice(0, 40);
+  }
+  const hasEng = !inSess && an && an.ranked.length;
+  if (hasEng) for (const t of opts) t.ti = tieInfo(me, t);
+  const fr = [];
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) { const q = board[r][c]; if (q && !q.faceUp && canFlipHere(me, r, c)) fr.push({ r, c, k: flipRisk(r, c, me) }); }
+  fr.sort((a,b) => a.k - b.k);
+  const types = new Set(allPieces().filter(p => p.faceUp).map(p => p.type));
+  let rules = '';
+  for (const ty of types) { const k = SKILL[ty]; if (k) rules += `- ${NAME[ty]}：一般技能＝${k.ln}；大招＝${k.ult}；極限威能大招＝${k.lu}\n`; }
+  const st = [];
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) {
+    const p = board[r][c];
+    if (p && p.faceUp && ((p.talent|0) || p.stunned>0 || isLimit(p)))
+      st.push(`${sym(p)}${xy(r,c)} 天賦${p.talent|0}${p.stunned>0 ? ' 眩暈'+p.stunned : ''}${isLimit(p) ? ' 極限威能剩'+p.limit : ''}`);
+  }
+  const hidden = [];
+  for (let r=0; r<ROWS; r++) for (let c=0; c<COLS; c++) { const p = board[r][c]; if (p && !p.faceUp) hidden.push(xy(r,c)); }
+  const pool = curPool.map(d => `${d.color==='red'?'紅':'黑'}${NAME[d.type]}×${d.n}`).join('、');
+  const recent = fogOn() ? '（迷霧模式：不提供對手行動紀錄）' : logLines.slice(-8).map(stripTags).join('\n');
+  let p = `你正在下「大招版暗棋象棋」，你執${me==='red'?'紅':'黑'}方，輪到你。目標：殲滅對手全部棋子；${NOCAP_LIMIT} 步沒人吃子則比棋力（階級＋天賦）。
+棋盤橫向 ${COLS} 欄（x：0～${COLS-1}，向右增加）、縱向 ${ROWS} 列（y：0～${ROWS-1}，向下增加），座標一律寫成 (x,y)，左上角是 (0,0)。「？」是暗棋，「．」是空格${gameMode==='water' ? '，「～」是水面（空的水格）' : ''}。
+${boardText()}
+${gameMode==='guard' ? '【護帥戰模式】你的帥／將被吃或被殺你就輸；吃掉或殺掉對方的帥／將你就贏；其他棋子可以當誘餌犧牲，請務必保護好自己的帥／將並找機會獵殺對方的帥／將。\n' : ''}${gameMode==='fog' ? '【迷霧模式】你只看得到自己棋子周圍一格內的敵方明棋；盤面上看不見的敵棋顯示成空格，或顯示成你上次看到的位置（可能已經移動）。走到看不見的敵人身上會撞到：吃得掉就吃，被對方吃得掉你的棋就死，否則彈回且回合結束。\n' : ''}${gameMode==='water' ? `【水上輕功飄模式】棋盤 ${COLS}×${ROWS}（含河）：第 ${waterR} 列（y=${waterR}）是橫河、第 ${waterC} 欄（x=${waterC}）是直河，河面棋子被眩暈／被殺／被吃就立刻死亡，且水上的棋不論階級都能被任何敵棋吃掉；開局棋子只在陸地。走上水面很危險，注意對方是否能在下一手吃掉或殺掉你。\n` : ''}基本規則：階級 帥將7 > 仕士6 > 相象5 > 俥車4 > 傌馬3 > 炮包2 > 兵1。大吃小或同階可吃；兵只能吃兵、將帥、炮；將帥不能吃兵；炮只能隔一子跳吃，不能直接吃。走進暗棋格＝翻開並結算：吃得掉就吃，被對方吃得掉就你的棋死，都吃不掉就彈回。吃或殺敵人天賦+1。大招花 1 點天賦；極限威能花 3 點、持續自己 2 回合，能強化技能。被眩暈的棋 2 回合不能動。
+${rules}
+場上狀態：${st.length ? st.join('；') : '（無）'}
+已被吃：紅[${captured.red.map(t=>NAME[t]).join('')}] 黑[${captured.black.map(t=>NAME[t]).join('')}]　無吃子計數 ${noCap}/${NOCAP_LIMIT}
+剩餘暗棋 ${hidden.length} 顆，身分分佈：${pool || '（無）'}
+最近紀錄：
+${recent}
+
+`;
+  if (inSess) {
+    p += `你正在連動技能中（${sessText(sess)}）。可以繼續下列其中一步，或結束回合。引擎的建議：${engSess ? '標 ★ 的那一步' : '結束回合'}。\n`;
+  } else if (hasEng) {
+    const absV = an.bestAbs;
+    if (Math.abs(absV) > 5000) p += `【重要】引擎對最佳選項的絕對評分是${absV > 0 ? '必勝' : '必敗'}（${absV.toFixed(0)}）。這表示引擎已在搜尋範圍內看到${absV > 0 ? '我方可以殲滅對手' : '我方會被殲滅'}，不是「雙方都沒棋子」。${absV > 0 ? '請選最快獲勝的那一步。' : '各選項的差距代表能拖多久，請選引擎最佳以盡量拖延並等對手失誤。'}\n`;
+    else p += `引擎對最佳選項的絕對評分：${absV >= 0 ? '+' : ''}${absV.toFixed(1)}（正＝我方優勢，單位約為一顆棋的階級值）。\n`;
+    p += `下面是一個搜尋引擎（約 ${an.deep ? an.deep.depth : 2} 層、暗棋身分多次抽樣取平均、含吃子延伸）替每個選項打的分數。「引擎」欄是和引擎最佳選項的差距：0 代表最佳，越負越差。
+你的工作是在引擎結果上做最後判斷：差距小於 0.6 時，可以依你對大招時機、天賦累積、暗棋風險與局勢的判斷挑選；差距更大時，除非你能指出引擎明顯沒算到的具體戰術原因，否則請選引擎最佳。引擎不知道 ${NOCAP_LIMIT} 步棋力結算規則，也不會刻意拖延；若局勢接近 ${NOCAP_LIMIT} 步未吃子，請自行考慮。
+多個選項並列時，不要在原地來回走同一顆棋：請選「進展」較高（靠近敵人、能威脅敵棋）且不是「重複」局面的選項；若沒有可靠的進展，翻風險低的暗格取得資訊也可以。理由只能根據上面給的事實，不要編造棋盤上沒有的東西。\n`;
+  } else {
+    p += `你的選項如下。「局面」是走完後我方子力優勢的粗略變化，請自己判斷被吃回的風險與長遠局面。\n`;
+  }
+  opts.forEach((t, i) => {
+    let tag;
+    if (inSess) tag = `${t.hk}${t.h>=0?'+':''}${t.h.toFixed(1)}${t.star ? ' ★引擎建議' : ''}`;
+    else if (hasEng) tag = `引擎${t.depthTag} ${t.eng>=-0.005 ? '最佳' : t.eng.toFixed(1)}　進展${t.ti.prog>=0?'+':''}${t.ti.prog.toFixed(2)}${t.ti.rep ? '　重複局面×'+t.ti.rep : ''}`;
+    else tag = `${t.hk}${t.h>=0?'+':''}${t.h.toFixed(1)}`;
+    p += `#${i}  ${descAct(t.a, t.ult, t.lim, pos)}  （${tag}）\n`;
+  });
+  if (!inSess && hidden.length) {
+    p += `另外可以翻開任一暗格（不是移動）：${hidden.join(' ')}\n`;
+    if (fr.length) p += `翻棋風險估計（依暗棋身分分佈與鄰近已翻開的敵方棋階級計算；數字越小越安全，負值代表可能翻出被我方吃掉的敵棋）：最安全 ${fr.slice(0,6).map(f => `${xy(f.r,f.c)} ${f.k.toFixed(1)}`).join('、')}；最危險 ${fr.slice(-3).map(f => `${xy(f.r,f.c)} ${f.k.toFixed(1)}`).join('、')}\n`;
+    if (flipLines.length) p += `引擎對其中幾格翻棋的評分：${flipLines.map(f => `${xy(f.r,f.c)} ${f.eng>=-0.005?'最佳':f.eng.toFixed(1)}`).join('、')}\n`;
+  }
+  p += inSess
+    ? `\n只回覆一行 JSON，不要多餘文字：{"choice":選項編號,"reason":"一句話理由"} 或 {"end":true,"reason":"一句話理由"}`
+    : `\n只回覆一行 JSON，不要多餘文字：{"choice":選項編號,"reason":"一句話理由"}` + (hidden.length ? ` 或 {"flip":[x,y],"reason":"一句話理由"}` : '');
+  return { prompt:p, opts, hidden, inSess };
+}
+
+function parseClaude(text) {
+  const m = String(text).match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try { return JSON.parse(m[0]); } catch (e) { return null; }
+}
+async function aiStepClaude() {
+  if (gameOver || !vsAI || current===playerColor || busy || claudeBusy) return;
+  claudeBusy = true;
+  const id = gameId, me = current;
+  let ctx = null;
+  sim = true;
+  try {
+    const cfgC = { ...AI_LEVELS[4], budget: 4500 };
+    let engSess = null;
+    lastAn = null;
+    const undoC = fogAIEnter(), pmC = possibleMoves;
+    try {
+      if (sess) { if (fogOn()) possibleMoves = sessActions(sess); engSess = aiSessDecide(cfgC); } else aiThink(cfgC);
+      ctx = buildClaudeCtx(me, engSess);
+    } finally { possibleMoves = pmC; undoC(); }
+  } catch (e) { ctx = null; } finally { sim = false; }
+  let dec = null, errNote = '';
+  if (ctx) {
+    setStatus('Claude 思考中…（每步可能要數十秒）');
+    try {
+      const cl = window.claude;
+      const sample = cl && cl.use ? await cl.use('sample') : null;
+      if (!sample) errNote = '此頁面目前無法呼叫 Claude';
+      else {
+        const out = await sample(ctx.prompt, { modelTier:'default', cache:false });
+        dec = parseClaude(out.text);
+        if (!dec) errNote = 'Claude 的回覆格式無法解析';
+      }
+    } catch (e) { errNote = e && e.code === 'not_granted' ? '你沒有允許網頁呼叫 Claude' : e && e.code === 'rate_limited' ? '呼叫太頻繁，稍後再試' : 'Claude 暫時沒有回應'; }
+  } else errNote = '無法建立局面描述';
+  claudeBusy = false;
+  if (id !== gameId || gameOver || current !== me) return;
+  let ok = false;
+  if (dec) {
+    if (ctx.inSess && dec.end) { addLog('Claude：' + (dec.reason || '結束回合')); endTurn(); return; }
+    if (!ctx.inSess && Array.isArray(dec.flip)) {
+      const [fx0,fy0] = dec.flip.map(Number), r = fy0, c = fx0, p = inBound(r,c) ? board[r][c] : null;
+      if (p && !p.faceUp && canFlipHere(me, r, c)) { addLog('Claude：' + (dec.reason || '翻棋')); doFlip(r,c); return; }
+    }
+    const t = ctx.opts[Number(dec.choice)];
+    if (t) {
+      ok = true;
+      rec(`Claude 選了 #${Number(dec.choice)}：${descAct(t.a, t.ult, t.lim, ctx.inSess ? sess.pos : null)}` + (t.eng != null ? `　引擎差距${t.eng.toFixed(1)}` : '') + `　（共 ${ctx.opts.length} 個選項）`);
+      addLog('Claude：' + (dec.reason || ''));
+      if (ctx.inSess) executeAction(t.a, false);
+      else { if (t.lim) activateLimit(t.a.from); selected = { ...t.a.from }; executeAction(t.a, t.ult); }
+    }
+  }
+  if (!ok) {                                   // 備援：這一步改由「最難」引擎下
+    addLog((errNote || 'Claude 的選擇無效') + '，本步改由最難引擎代下');
+    const keep = aiLevel; aiLevel = 4;
+    try { aiStepSmart(); } finally { aiLevel = keep; }
+  }
+}
+
+// 新的 aiStep：簡單 = 原本的 AI；其餘走搜尋式 AI
+function aiStep() {
+  if (gameOver || !vsAI || current===playerColor || busy) return;
+  if (aiLevel === 1) return aiStepEasy();
+  if (aiLevel === 5) return aiStepClaude();
+  aiStepSmart();
+}
+
+// 難度選單
+(function () {
+  const sel = $('aiLevel');
+  if (!sel) return;
+  sel.value = String(aiLevel);
+  sel.addEventListener('change', e => {
+    aiLevel = +e.target.value;
+    try { localStorage.setItem('xqAiLevel', aiLevel); } catch (err) {}
+  });
+})();
+
+// 複製完整對局紀錄（含每回合盤面與 Claude 的理由）
+(function () {
+  const btn = $('btnCopyRec');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    const head = `大招版象棋 2.0【${MODE_INFO[gameMode].name}】${gameMode==='water' ? `（棋盤 ${COLS}×${ROWS}，橫河 y=${waterR}，直河 x=${waterC}，「～」為水面）` : ''} 對局紀錄　對手：${vsAI ? (aiLevel===5 ? 'Claude' : '電腦（' + ['','簡單','中等','困難','最難'][aiLevel] + '）') : '雙人'}　你執：${playerColor ? sideName(playerColor) : '尚未決定'}\n\n`;
+    let text = head + fullRec.join('\n');
+    if (gameOver && initLayout) text += '\n\n── 開局真實排列（遊戲結束後才附上暗棋身分）──\n' + initLayout;
+    try { await navigator.clipboard.writeText(text); btn.textContent = '已複製'; setTimeout(() => { btn.textContent = '複製完整對局紀錄'; }, 1600); return; } catch (e) {}
+    const ov = document.createElement('div');
+    ov.className = 'coin-ov';
+    ov.style.perspective = 'none';
+    ov.innerHTML = '<div style="width:min(92vw,640px);display:flex;flex-direction:column;gap:10px"><div class="coin-msg" style="font-size:16px">自動複製沒成功，請手動全選複製：</div><textarea readonly style="height:55vh;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px"></textarea><button class="btn btn-primary">關閉</button></div>';
+    document.body.appendChild(ov);
+    const ta = ov.querySelector('textarea'); ta.value = text; ta.focus(); ta.select();
+    ov.querySelector('button').addEventListener('click', () => ov.remove());
+  });
+})();
+
+// ==================== 首頁 / 模式選單 ====================
+(function () {
+  const views = { home:$('homeView'), mode:$('modeView'), game:$('gameView') };
+  function show(v) { for (const k in views) views[k].style.display = k===v ? '' : 'none'; window.scrollTo && window.scrollTo(0,0); }
+  function applyModeText() {
+    const info = MODE_INFO[gameMode];
+    $('modeTitle').textContent = info.name; $('modeDesc').textContent = info.desc;
+    $('gameTitle').textContent = '大招版象棋　' + info.name;
+    $('modeRulesExtra').innerHTML = MODE_RULES[gameMode] || ''; $('m2P').style.display = gameMode === 'fog' ? 'none' : '';
+  }
+  document.querySelectorAll('.mode-card[data-mode]').forEach(b => b.addEventListener('click', () => {
+    gameMode = b.dataset.mode; applyModeText();
+    $('aiPick').style.display = 'none'; $('onlineNote').style.display = 'none';
+    show('mode');
+  }));
+  function start(ai) { applyModeText(); show('game'); newGame(ai); }
+  $('m2P').addEventListener('click', () => start(false));
+  $('mAI').addEventListener('click', () => { const a = $('aiPick'); a.style.display = a.style.display === 'none' ? '' : 'none'; });
+  document.querySelectorAll('#aiPick [data-lv]').forEach(b => b.addEventListener('click', () => {
+    aiLevel = +b.dataset.lv;
+    try { localStorage.setItem('xqAiLevel', aiLevel); } catch (e) {}
+    const sel = $('aiLevel'); if (sel) sel.value = String(aiLevel);
+    start(true);
+  }));
+  $('mRules').addEventListener('click', () => $('helpModal').classList.add('show'));
+  $('mOnline').addEventListener('click', () => { const n = $('onlineNote'); n.style.display = n.style.display === 'none' ? '' : 'none'; });
+  $('mBack').addEventListener('click', () => show('home'));
+  $('btnBack').addEventListener('click', () => { gameId++; busy = false; sess = null; { const bn = $('banner'); bn.getAnimations().forEach(x => x.cancel()); bn.className = 'banner'; bn.innerHTML = ''; } show('mode'); });
+  $('btnNew').addEventListener('click', applyModeText);
+  show('home');
+})();
+
+newGame(false);
+</script>
+
+
+<script src="mpcrypto.js"></script>
+<script type="module" src="online.js"></script>
+</body></html>

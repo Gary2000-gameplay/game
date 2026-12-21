@@ -1,0 +1,239 @@
+// 線上對戰（房間碼）：兩邊各自跑同一份規則，只傳「點擊」；暗棋身分用交換加密，翻到才揭曉。
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAuth, signInAnonymously} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getDatabase, ref, get, set, onValue} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+
+const app = initializeApp({
+  apiKey: "AIzaSyAXfXx2FBOuEtQA9URZdmdbLZLRRycqGNk",
+  authDomain: "xiangqi-gary2000.firebaseapp.com",
+  databaseURL: "https://xiangqi-gary2000-default-rtdb.firebaseio.com",
+  projectId: "xiangqi-gary2000", appId: "1:867819695543:web:fb1dc680564144be030c32"});
+const auth = getAuth(app), db = getDatabase(app);
+const $ = id => document.getElementById(id);
+const ORDER = ['general','advisor','elephant','chariot','horse','cannon','soldier'];
+const OKMODES = ['normal', 'water', 'guard'];
+
+let me = null, code = null, role = null, G = {}, M = null, P = null, N = 32;
+const sent = {}, waiters = [];
+let seedHex = null, seedReady = false, started = false, nextIn = 1, sendN = 0, pumping = false;
+const mk = r => r + 'm';
+const W = (path, v) => set(ref(db, 'mp/' + code + '/' + path), v);
+const mine = () => G[mk(role)] || {};
+const theirs = () => G[mk(role === 'a' ? 'b' : 'a')] || {};
+const olMsg = t => { const e = $('olMsg'); if (e) e.textContent = t; };
+async function once(name, fn) { if (sent[name]) return; sent[name] = 1; try { await fn(); } catch (e) { console.error(name, e); olMsg('錯誤(' + name + ')：' + (e.code || e.message)); } }
+const waitG = pred => new Promise(res => { if (pred()) res(); else waiters.push({pred, res}); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function sha256(s) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+const rndHex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(x => x.toString(16).padStart(2, '0')).join('');
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+function idList(mode) {
+  const l = [];
+  for (const color of ['red', 'black']) for (const t of ORDER) for (let i = 0; i < COUNT[t]; i++) if (!(mode === 'guard' && t === 'general')) l.push({color, type: t});
+  return l;
+}
+
+// ---------- 引擎掛勾 ----------
+ON.Need = class extends Error { constructor(r, c) { super('need'); this.r = r; this.c = c; } };
+ON.humanTurn = () => !gameOver && !busy && !ON.pending && (ON.remote || ON.myTurn());
+ON.myTurn = () => firstFlipDone ? current === ON.myColor : ON.role === ON.firstFlipper;
+ON.canAct = () => !gameOver && !busy && !ON.pending && !ON.applying && ON.myTurn();
+ON.makePieces = () => {
+  ON.n = 0; ON.pieceBySlot = []; ON.slotCell = [];
+  return Array.from({length: N}, () => ({type: 'soldier', color: 'red', faceUp: false, stunned: 0, talent: 0, limit: 0, unk: true}));
+};
+ON.cellSlot = (r, c, p) => { p.slot = ON.n++; ON.pieceBySlot[p.slot] = p; ON.slotCell[p.slot] = [r, c]; };
+ON.alive = (color, type) => {
+  let n = 0;
+  for (const p of allPieces()) if (p.color === color && p.type === type && (p.faceUp || !p.unk)) n++;
+  return n + ((ON.total[color + type] | 0) - (ON.rev[color + type] | 0));
+};
+
+function dryNeeds(fn) {
+  const sn = snapF(), s0 = sim, fr = fullRec.length, ll = logLines.length; sim = true;
+  try { fn(); return null; }
+  catch (e) { if (e instanceof ON.Need) return e; throw e; }
+  finally { sim = s0; restF(sn); fullRec.length = fr; logLines.length = Math.min(logLines.length, ll); }
+}
+async function revealSlot(j) {
+  if (ON.ids[j] === undefined) {
+    await once('k' + j, () => W(mk(role) + '/k' + j, P.myKey(j)));
+    await waitG(() => G.am && G.bm && G.am['k' + j] && G.bm['k' + j]);
+    const id = M.open(P.C, j, G.am['k' + j], G.bm['k' + j]);
+    if (id < 0) { setStatus('對手給的鑰匙無效，疑似作弊！'); throw new Error('cheat'); }
+    ON.ids[j] = id;
+  }
+  const p = ON.pieceBySlot[j];
+  if (p && p.unk) { const info = ON.idList[ON.ids[j]]; p.type = info.type; p.color = info.color; p.unk = false; ON.rev[info.color + info.type] = (ON.rev[info.color + info.type] | 0) + 1; }
+}
+function prepare(fn, then) {
+  const first = dryNeeds(fn);
+  if (!first) { then(); return; }
+  ON.pending = true; const id = gameId;
+  setStatus('翻牌中…等待雙方交換鑰匙');
+  (async () => {
+    for (let need = first; need; need = dryNeeds(fn)) {
+      const p = board[need.r][need.c];
+      await revealSlot(p.slot);
+    }
+  })().then(() => { ON.pending = false; if (id === gameId) then(); }, e => { console.error(e); });
+}
+function installWrappers() {
+  const _ex = executeAction, _df = doFlip, _fg = finishGame, _et = endTurn;
+  globalThis.executeAction = (a, u, rv) => { if (!ON.active || rv) return _ex(a, u, rv); prepare(() => a.run(), () => _ex(a, u, rv)); };
+  globalThis.doFlip = (r, c) => {
+    if (!ON.active) return _df(r, c);
+    prepare(() => reveal(r, c), () => {
+      const was = firstFlipDone; _df(r, c);
+      if (!was && firstFlipDone) { const col = board[r][c].color; ON.myColor = ON.role === ON.firstFlipper ? col : opp(col); updateTurnBanner(); }
+    });
+  };
+  globalThis.finishGame = (msg, winner) => { _fg(msg, winner); if (ON.active) audit(); };
+  globalThis.endTurn = () => { _et(); if (ON.active) afterTurn(); };
+}
+
+// ---------- 輸入事件 ----------
+function send(ev) { sendN++; W(mk(role) + '/e' + sendN, JSON.stringify(ev)); }
+function installInputs() {
+  const bd = $('board');
+  bd.addEventListener('click', e => {
+    if (!ON.active || ON.replaying) return;
+    const cell = e.target.closest('.cell'); if (!cell) return;
+    if (!ON.canAct()) { e.stopPropagation(); return; }
+    const idx = [...bd.children].indexOf(cell);
+    send({t: 'c', r: Math.floor(idx / COLS), c: idx % COLS});
+  }, true);
+  for (const [id, t] of [['btnUlt', 'u'], ['btnLimit', 'l'], ['btnEnd', 'e'], ['btnCancel', 'x']]) {
+    $(id).addEventListener('click', e => {
+      if (!ON.active || ON.replaying) return;
+      if (!ON.canAct()) { e.stopImmediatePropagation(); return; }
+      send({t});
+    }, true);
+  }
+}
+function applyEvent(ev) {
+  ON.remote = true; ON.replaying = true; ON.applying = true;
+  try {
+    if (ev.t === 'c') onCellClick(ev.r, ev.c);
+    else { updateButtons(); $({u: 'btnUlt', l: 'btnLimit', e: 'btnEnd', x: 'btnCancel'}[ev.t]).click(); }
+  } finally { ON.remote = false; ON.replaying = false; ON.applying = false; updateButtons(); }
+}
+const idle = () => !busy && !ON.pending && !ON.applying;
+async function pump() {
+  if (pumping) return; pumping = true;
+  try {
+    for (;;) {
+      const raw = theirs()['e' + nextIn]; if (!raw) break;
+      let ev; try { ev = JSON.parse(raw); } catch (e) { ev = null; }
+      const ok = ev && ['c', 'u', 'l', 'e', 'x'].includes(ev.t) && (ev.t !== 'c' || (Number.isInteger(ev.r) && Number.isInteger(ev.c) && inBound(ev.r, ev.c)));
+      while (!idle()) await sleep(40);
+      if (gameOver) break;
+      if (ok) applyEvent(ev);
+      nextIn++;
+      await sleep(0);
+    }
+  } finally { pumping = false; }
+}
+
+// ---------- 同步檢查 / 稽核 ----------
+function afterTurn() {
+  const h = [...(boardKey() + current + turnNo)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7).toString(16);
+  if (ON.hashes[turnNo] === undefined) { ON.hashes[turnNo] = h; once('h' + turnNo, () => W(mk(role) + '/h' + turnNo, h)); }
+  checkHashes();
+}
+function checkHashes() {
+  for (const n in ON.hashes) { const t = theirs()['h' + n]; if (t && t !== ON.hashes[n] && !ON.warned) { ON.warned = true; addLog('⚠ 雙方盤面不一致（第 ' + n + ' 回合）！可能有人作弊或程式出錯'); setStatus('⚠ 雙方盤面不一致'); } }
+}
+async function audit() {
+  for (let j = 0; j < N; j++) once('k' + j, () => W(mk(role) + '/k' + j, P.myKey(j)));
+  await waitG(() => { for (let j = 0; j < N; j++) if (!(G.am && G.am['k' + j] && G.bm && G.bm['k' + j])) return false; return true; });
+  const KA = [], KB = []; for (let j = 0; j < N; j++) { KA.push(G.am['k' + j]); KB.push(G.bm['k' + j]); }
+  const ok = M.audit(P.C, KA, KB);
+  addLog(ok ? '稽核通過：開局排列合法，沒有人作弊' : '⚠ 稽核失敗：有人作弊！');
+  if (!ok) return;
+  const sym2 = id => SYM[ON.idList[id].color][ON.idList[id].type];
+  const grid = Array.from({length: ROWS}, (_, r) => Array.from({length: COLS}, (_, c) => isWater(r, c) ? '～' : '．'));
+  ON.genInit.forEach(g => { grid[g.r][g.c] = SYM[g.color].general; });
+  for (let j = 0; j < N; j++) { const [r, c] = ON.slotCell[j]; grid[r][c] = sym2(M.open(P.C, j, KA[j], KB[j])); }
+  let o = '　x：' + [...Array(COLS).keys()].join('  ') + '\n';
+  for (let r = 0; r < ROWS; r++) o += 'y' + r + '：' + grid[r].join(' ') + '\n';
+  initLayout = o.trimEnd();
+}
+
+// ---------- 大廳與連線 ----------
+signInAnonymously(auth).then(c => { me = c.user.uid; olMsg('已連線，可以建立或加入房間'); $('olCreate').disabled = false; $('olJoin').disabled = false; })
+  .catch(e => olMsg('連線失敗：' + (e.code || e.message)));
+
+$('olCreate').onclick = async () => {
+  if (!OKMODES.includes(gameMode)) { olMsg('這個模式還不支援線上對戰'); return; }
+  for (let i = 0; i < 5; i++) {
+    code = String(Math.floor(Math.random() * 9000) + 1000);
+    try { await set(ref(db, 'mp/' + code + '/a'), me); role = 'a'; await W('am/mode', gameMode); begin(); return; } catch (e) { if (i === 4) olMsg('建立失敗：' + (e.code || e.message)); }
+  }
+};
+$('olJoin').onclick = async () => {
+  const c = $('olCode').value.trim(); if (!/^\d{4}$/.test(c)) { olMsg('房間碼是 4 位數字'); return; }
+  try {
+    const s = await get(ref(db, 'mp/' + c));
+    if (!s.exists()) { olMsg('找不到房間'); return; }
+    const g = s.val(); code = c;
+    if (g.a === me) role = 'a'; else if (g.b === me) role = 'b';
+    else if (g.b) { olMsg('房間已滿'); return; }
+    else { await set(ref(db, 'mp/' + c + '/b'), me); role = 'b'; }
+    begin();
+  } catch (e) { olMsg('加入失敗：' + (e.code || e.message)); }
+};
+function begin() {
+  $('olCreate').disabled = true; $('olJoin').disabled = true;
+  olMsg(role === 'a' ? '房間碼：' + code + '　（把房間碼告訴朋友）等待對手加入…' : '已加入房間 ' + code + '，準備中…');
+  onValue(ref(db, 'mp/' + code), s => { G = s.val() || {}; for (let i = waiters.length - 1; i >= 0; i--) if (waiters[i].pred()) { waiters[i].res(); waiters.splice(i, 1); } if (ON.active) { pump(); checkHashes(); } step(); });
+}
+function step() {
+  if (started || !G.b) return;
+  const mode = (G.am || {}).mode;
+  if (!OKMODES.includes(mode)) return;
+  if (!seedHex) { seedHex = rndHex(16); once('sc', async () => W(mk(role) + '/sc', await sha256(seedHex))); }
+  if (!M) { N = mode === 'guard' ? 30 : 32; M = MP.make(N); P = new M.Player(role); }
+  olMsg('準備中…洗牌與雙方亂數同步');
+  if (G.am && G.bm && G.am.sc && G.bm.sc) once('sd', () => W(mk(role) + '/sd', seedHex));
+  if (!seedReady && G.am && G.bm && G.am.sd && G.bm.sd) {
+    Promise.all([sha256(G.am.sd), sha256(G.bm.sd)]).then(([ha, hb]) => {
+      if (ha !== G.am.sc || hb !== G.bm.sc) { olMsg('⚠ 亂數驗證失敗，對手可能作弊'); return; }
+      seedReady = true; step();
+    });
+  }
+  if (role === 'a') {
+    once('s1', async () => W('am/L1', P.step1()));
+    if (theirs().L2) once('s3', async () => W('am/L3', P.step3(theirs().L2)));
+    if (theirs().L4 && !P.C) P.setBoard(theirs().L4);
+  } else {
+    if (theirs().L1) once('s2', async () => W('bm/L2', P.step2(theirs().L1)));
+    if (theirs().L3) once('s4', async () => { const L4 = P.step4(theirs().L3); P.setBoard(L4); await W('bm/L4', L4); });
+  }
+  if (P.C && seedReady && !started) { started = true; startGame(mode); }
+}
+
+function startGame(mode) {
+  const sa = G.am.sd, sb = G.bm.sd; let seed = 0;
+  for (let i = 0; i < 8; i++) seed = (seed * 16 + (parseInt(sa[i], 16) ^ parseInt(sb[i], 16))) >>> 0;
+  const prng = mulberry(seed);
+  gameMode = mode;
+  Object.assign(ON, {active: true, role, mode, idList: idList(mode), ids: {}, rev: {}, total: {}, hashes: {}, myColor: null, pending: false, remote: false, replaying: false, applying: false, warned: false, genInit: []});
+  for (const i of ON.idList) ON.total[i.color + i.type] = (ON.total[i.color + i.type] | 0) + 1;
+  RNG = prng;
+  installWrappers(); installInputs();
+  for (const id of ['homeView', 'modeView']) $(id).style.display = 'none';
+  $('gameView').style.display = '';
+  $('modeTitle').textContent = MODE_INFO[mode].name; $('gameTitle').textContent = '大招版象棋　' + MODE_INFO[mode].name + '（線上）';
+  newGame(false);
+  ON.firstFlipper = prng() < 0.5 ? 'a' : 'b';
+  RNG = Math.random;
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { const p = board[r][c]; if (p && p.faceUp) ON.genInit.push({r, c, color: p.color}); }
+  for (const id of ['btnNew', 'btnVsAI', 'btn2P']) { const e = $(id); if (e) e.style.display = 'none'; }
+  const bb = $('btnBack'); if (bb) bb.replaceWith(Object.assign(bb.cloneNode(true), {onclick: () => location.reload()}));
+  addLog('線上對戰開始：你是玩家 ' + role.toUpperCase() + '，房間 ' + code);
+  setStatus(ON.role === ON.firstFlipper ? '你先翻棋：翻一子決定你的顏色' : '等對手先翻棋…');
+  updateTurnBanner();
+  pump();
+}
