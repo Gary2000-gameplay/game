@@ -291,6 +291,7 @@
       <div class="note" id="onlineNote" style="display:none">
         <div id="olMsg">連線中…</div>
         <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn btn-gold" id="olRandom" disabled style="display:none">隨機配對</button>
           <button class="btn btn-primary" id="olCreate" disabled>建立房間</button>
           <input id="olCode" maxlength="4" inputmode="numeric" placeholder="房間碼" style="width:96px;padding:8px;border-radius:8px;border:1px solid #555;background:#0d0f13;color:#fff;font-size:1rem;text-align:center">
           <button class="btn btn-secondary" id="olJoin" disabled>加入</button>
@@ -2869,7 +2870,7 @@ function aiStep() {
     start(true);
   }));
   $('mRules').addEventListener('click', () => $('helpModal').classList.add('show'));
-  $('mOnline').addEventListener('click', () => { const n = $('onlineNote'); n.style.display = n.style.display === 'none' ? '' : 'none'; });
+  $('mOnline').addEventListener('click', () => { const n = $('onlineNote'); n.style.display = n.style.display === 'none' ? '' : 'none'; const rb = $('olRandom'); if (rb) rb.style.display = gameMode === 'normal' ? '' : 'none'; });
   $('mBack').addEventListener('click', () => show('home'));
   $('btnBack').addEventListener('click', () => { gameId++; busy = false; sess = null; { const bn = $('banner'); bn.getAnimations().forEach(x => x.cancel()); bn.className = 'banner'; bn.innerHTML = ''; } show('mode'); });
   $('btnNew').addEventListener('click', applyModeText);
@@ -2880,6 +2881,6 @@ newGame(false);
 </script>
 
 
-<script src="mpcrypto.js?v=4"></script>
-<script type="module" src="online.js?v=4"></script>
+<script src="mpcrypto.js?v=5"></script>
+<script type="module" src="online.js?v=5"></script>
 </body></html>

@@ -1,7 +1,7 @@
 // 線上對戰（房間碼）：兩邊各自跑同一份規則，只傳「點擊」；暗棋身分用交換加密，翻到才揭曉。
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth, signInAnonymously, setPersistence, browserSessionPersistence} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getDatabase, ref, get, set, onValue} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+import {getDatabase, ref, get, set, onValue, runTransaction, onDisconnect, remove} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 
 const app = initializeApp({
   apiKey: "AIzaSyAXfXx2FBOuEtQA9URZdmdbLZLRRycqGNk",
@@ -172,7 +172,7 @@ async function audit() {
 }
 
 // ---------- 大廳與連線 ----------
-setPersistence(auth, browserSessionPersistence).catch(() => {}).then(() => signInAnonymously(auth)).then(c => { me = c.user.uid; olMsg('已連線，可以建立或加入房間'); $('olCreate').disabled = false; $('olJoin').disabled = false; })
+setPersistence(auth, browserSessionPersistence).catch(() => {}).then(() => signInAnonymously(auth)).then(c => { me = c.user.uid; olMsg('已連線，可以隨機配對或建立／加入房間'); $('olCreate').disabled = false; $('olJoin').disabled = false; $('olRandom').disabled = false; })
   .catch(e => olMsg('連線失敗：' + (e.code || e.message)));
 
 $('olCreate').onclick = async () => {
@@ -195,7 +195,54 @@ $('olJoin').onclick = async () => {
     begin();
   } catch (e) { olMsg('加入失敗：' + (e.code || e.message)); }
 };
+// ---------- 隨機配對（只限一般大招版）----------
+let waitTimer = null, unsubMatch = null;
+const STALE = 45000;
+function stopWaiting() { if (waitTimer) { clearInterval(waitTimer); waitTimer = null; } if (unsubMatch) { unsubMatch(); unsubMatch = null; } }
+async function leaveQueue() {
+  stopWaiting();
+  try { onDisconnect(ref(db, 'lobby/waiting')).cancel(); } catch (e) {}
+  try { await runTransaction(ref(db, 'lobby/waiting'), cur => (cur && cur.uid === me) ? null : cur); } catch (e) {}
+}
+$('olRandom').onclick = async () => {
+  const btn = $('olRandom');
+  if (waitTimer) { await leaveQueue(); btn.textContent = '隨機配對'; $('olCreate').disabled = false; $('olJoin').disabled = false; olMsg('已取消配對'); return; }
+  if (gameMode !== 'normal') { olMsg('隨機配對目前只開放一般大招版'); return; }
+  $('olCreate').disabled = true; $('olJoin').disabled = true; btn.disabled = true;
+  try {
+    let opp = null;
+    const wref = ref(db, 'lobby/waiting');
+    await runTransaction(wref, cur => {
+      opp = null;
+      if (cur && typeof cur.uid === 'string' && cur.uid !== me && Date.now() - (cur.t || 0) < STALE) { opp = cur.uid; return null; }
+      return {uid: me, t: Date.now()};
+    });
+    if (opp) {                                   // 我配到別人：我開房，通知對方來加入
+      for (let i = 0; i < 5; i++) {
+        code = String(Math.floor(Math.random() * 9000) + 1000);
+        try { await set(ref(db, 'mp/' + code + '/a'), me); role = 'a'; await W('am/mode', 'normal'); await set(ref(db, 'matches/' + opp), code); btn.disabled = false; begin(); return; } catch (e) { if (i === 4) throw e; }
+      }
+    }
+    btn.disabled = false; btn.textContent = '取消配對';
+    olMsg('配對中…等另一位玩家按「隨機配對」（不用關掉這頁）');
+    onDisconnect(wref).remove();
+    waitTimer = setInterval(() => runTransaction(wref, cur => (cur && cur.uid === me) ? {uid: me, t: Date.now()} : undefined).catch(() => {}), 15000);
+    unsubMatch = onValue(ref(db, 'matches/' + me), async snap => {
+      const c = snap.val();
+      if (typeof c !== 'string' || !/^\d{4}$/.test(c)) return;
+      stopWaiting(); try { onDisconnect(wref).cancel(); } catch (e) {}
+      try { await remove(ref(db, 'matches/' + me)); } catch (e) {}
+      try {
+        const s = await get(ref(db, 'mp/' + c));
+        if (!s.exists() || s.val().b) { olMsg('配對失敗，請再按一次'); btn.textContent = '隨機配對'; btn.disabled = false; $('olCreate').disabled = false; $('olJoin').disabled = false; return; }
+        code = c; await set(ref(db, 'mp/' + c + '/b'), me); role = 'b'; btn.disabled = false; begin();
+      } catch (e) { olMsg('配對失敗：' + (e.code || e.message)); }
+    });
+  } catch (e) { olMsg('配對失敗：' + (e.code || e.message)); btn.disabled = false; $('olCreate').disabled = false; $('olJoin').disabled = false; }
+};
+
 function begin() {
+  $('olRandom').disabled = true;
   $('olCreate').disabled = true; $('olJoin').disabled = true;
   olMsg(role === 'a' ? '房間碼：' + code + '　（把房間碼告訴朋友）等待對手加入…' : '已加入房間 ' + code + '，準備中…');
   onValue(ref(db, 'mp/' + code), s => { G = s.val() || {}; for (let i = waiters.length - 1; i >= 0; i--) if (waiters[i].pred()) { waiters[i].res(); waiters.splice(i, 1); } if (ON.active) { pump(); checkHashes(); } step(); });
@@ -243,7 +290,7 @@ function startGame(mode) {
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { const p = board[r][c]; if (p && p.faceUp) ON.genInit.push({r, c, color: p.color}); }
   for (const id of ['btnNew', 'btnVsAI', 'btn2P']) { const e = $(id); if (e) e.style.display = 'none'; }
   const bb = $('btnBack'); if (bb) bb.replaceWith(Object.assign(bb.cloneNode(true), {onclick: () => location.reload()}));
-  addLog('線上對戰開始（版本 v4）：你是玩家 ' + role.toUpperCase() + '，房間 ' + code);
+  addLog('線上對戰開始（版本 v5）：你是玩家 ' + role.toUpperCase() + '，房間 ' + code);
   setStatus(ON.role === ON.firstFlipper ? '你先翻棋：翻一子決定你的顏色' : '等對手先翻棋…');
   updateTurnBanner();
   pump();
