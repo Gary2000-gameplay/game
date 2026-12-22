@@ -71,14 +71,15 @@ async function revealSlot(j) {
 function prepare(fn, then) {
   const first = dryNeeds(fn);
   if (!first) { then(); return; }
-  ON.pending = true; const id = gameId;
+  ON.pending = true; const id = gameId, t0 = Date.now();
+  const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); setStatus(s > 15 ? '對手沒有回應（可能已離線）…已等 ' + s + ' 秒' : '翻牌中…等待雙方交換鑰匙（' + s + ' 秒）'); }, 1000);
   setStatus('翻牌中…等待雙方交換鑰匙');
   (async () => {
     for (let need = first; need; need = dryNeeds(fn)) {
       const p = board[need.r][need.c];
       await revealSlot(p.slot);
     }
-  })().then(() => { ON.pending = false; if (id === gameId) then(); }, e => { console.error(e); });
+  })().then(() => { clearInterval(tick); ON.pending = false; if (id === gameId) then(); }, e => { clearInterval(tick); console.error(e); });
 }
 function installWrappers() {
   const _ex = executeAction, _df = doFlip, _fg = finishGame, _et = endTurn;
@@ -99,7 +100,7 @@ function installWrappers() {
     }
   };
   globalThis.setStatus = msg => _ss(ON.active && !gameOver && ON.hideAim() && firstFlipDone ? '對手回合…' : msg);
-  globalThis.finishGame = (msg, winner) => { _fg(msg, winner); if (ON.active) audit(); };
+  globalThis.finishGame = (msg, winner) => { _fg(msg, winner); if (ON.active && !ON.noAudit) audit(); bar(); };
   globalThis.endTurn = () => { _et(); if (ON.active) afterTurn(); };
 }
 
@@ -136,10 +137,12 @@ async function pump() {
     for (;;) {
       const raw = theirs()['e' + nextIn]; if (!raw) break;
       let ev; try { ev = JSON.parse(raw); } catch (e) { ev = null; }
-      const ok = ev && ['c', 'u', 'l', 'e', 'x'].includes(ev.t) && (ev.t !== 'c' || (Number.isInteger(ev.r) && Number.isInteger(ev.c) && inBound(ev.r, ev.c)));
-      while (!idle()) await sleep(40);
+      const ok = ev && ['c', 'u', 'l', 'e', 'x', 'r'].includes(ev.t) && (ev.t !== 'c' || (Number.isInteger(ev.r) && Number.isInteger(ev.c) && inBound(ev.r, ev.c)));
+      while (!idle()) await sleep(25);
       if (gameOver) break;
-      if (ok) applyEvent(ev);
+      ON.lastAct = Date.now();
+      if (ok && ev.t === 'r') { ON.noAudit = false; finishGame('對手投降了', ON.myColor || 'draw'); }
+      else if (ok) applyEvent(ev);
       nextIn++;
       await sleep(0);
     }
@@ -148,12 +151,13 @@ async function pump() {
 
 // ---------- 同步檢查 / 稽核 ----------
 function afterTurn() {
+  ON.lastAct = Date.now();
   const h = [...(boardKey() + current + turnNo)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7).toString(16);
   if (ON.hashes[turnNo] === undefined) { ON.hashes[turnNo] = h; once('h' + turnNo, () => W(mk(role) + '/h' + turnNo, h)); }
   checkHashes();
 }
 function checkHashes() {
-  for (const n in ON.hashes) { const t = theirs()['h' + n]; if (t && t !== ON.hashes[n] && !ON.warned) { ON.warned = true; addLog('⚠ 雙方盤面不一致（第 ' + n + ' 回合）！可能有人作弊或程式出錯'); setStatus('⚠ 雙方盤面不一致'); } }
+  for (const n in ON.hashes) { const t = theirs()['h' + n]; if (t && t !== ON.hashes[n] && !ON.warned) { ON.warned = true; ON.noAudit = true; addLog('⚠ 雙方盤面不一致（第 ' + n + ' 回合）！'); if (!gameOver) finishGame('⚠ 雙方盤面不一致，對局中止（可能有人作弊或程式出錯）', 'draw'); } }
 }
 async function audit() {
   for (let j = 0; j < N; j++) once('k' + j, () => W(mk(role) + '/k' + j, P.myKey(j)));
@@ -245,8 +249,13 @@ function begin() {
   $('olRandom').disabled = true;
   $('olCreate').disabled = true; $('olJoin').disabled = true;
   olMsg(role === 'a' ? '房間碼：' + code + '　（把房間碼告訴朋友）等待對手加入…' : '已加入房間 ' + code + '，準備中…');
-  onValue(ref(db, 'mp/' + code), s => { G = s.val() || {}; for (let i = waiters.length - 1; i >= 0; i--) if (waiters[i].pred()) { waiters[i].res(); waiters.splice(i, 1); } if (ON.active) { pump(); checkHashes(); } step(); });
+  unsubRoom = onValue(ref(db, 'mp/' + code), s => { G = s.val() || {}; for (let i = waiters.length - 1; i >= 0; i--) if (waiters[i].pred()) { waiters[i].res(); waiters.splice(i, 1); } if (ON.active) { pump(); checkHashes(); } step(); bar(); rematchCheck(); });
+  const pr = ref(db, 'mp/' + code + '/pres/' + role);
+  set(pr, true).catch(() => {}); try { onDisconnect(pr).set(false); } catch (e) {}
+  try { unsubConn && unsubConn(); unsubConn = onValue(ref(db, '.info/connected'), s => { if (s.val() === true) { set(pr, true).catch(() => {}); try { onDisconnect(pr).set(false); } catch (e) {} } }); } catch (e) {}
+  if (role === 'a' && !ON.active) { const cp = $('olCopy'); cp.style.display = ''; cp.onclick = async () => { const url = location.origin + location.pathname + '?room=' + code + '&mode=' + gameMode; try { await navigator.clipboard.writeText(url); cp.textContent = '已複製'; } catch (e) { olMsg('邀請連結：' + url); } }; }
 }
+let unsubRoom = null, unsubConn = null;
 function step() {
   if (started || !G.b) return;
   const mode = (G.am || {}).mode;
@@ -277,10 +286,10 @@ function startGame(mode) {
   for (let i = 0; i < 8; i++) seed = (seed * 16 + (parseInt(sa[i], 16) ^ parseInt(sb[i], 16))) >>> 0;
   const prng = mulberry(seed);
   gameMode = mode;
-  Object.assign(ON, {active: true, role, mode, idList: idList(mode), ids: {}, rev: {}, total: {}, hashes: {}, myColor: null, pending: false, remote: false, replaying: false, applying: false, warned: false, genInit: []});
+  Object.assign(ON, {active: true, role, mode, idList: idList(mode), ids: {}, rev: {}, total: {}, hashes: {}, myColor: null, pending: false, remote: false, replaying: false, applying: false, warned: false, genInit: [], noAudit: false, switching: false, lastAct: Date.now()});
   for (const i of ON.idList) ON.total[i.color + i.type] = (ON.total[i.color + i.type] | 0) + 1;
   RNG = prng;
-  installWrappers(); installInputs();
+  if (!ON.installed) { ON.installed = true; installWrappers(); installInputs(); }
   for (const id of ['homeView', 'modeView']) $(id).style.display = 'none';
   $('gameView').style.display = '';
   $('modeTitle').textContent = MODE_INFO[mode].name; $('gameTitle').textContent = '大招版象棋　' + MODE_INFO[mode].name + '（線上）';
@@ -290,8 +299,76 @@ function startGame(mode) {
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { const p = board[r][c]; if (p && p.faceUp) ON.genInit.push({r, c, color: p.color}); }
   for (const id of ['btnNew', 'btnVsAI', 'btn2P']) { const e = $(id); if (e) e.style.display = 'none'; }
   const bb = $('btnBack'); if (bb) bb.replaceWith(Object.assign(bb.cloneNode(true), {onclick: () => location.reload()}));
-  addLog('線上對戰開始（版本 v5）：你是玩家 ' + role.toUpperCase() + '，房間 ' + code);
+  makeBar(); bar();
+  addLog('線上對戰開始（版本 v6）：你是玩家 ' + role.toUpperCase() + '，房間 ' + code);
   setStatus(ON.role === ON.firstFlipper ? '你先翻棋：翻一子決定你的顏色' : '等對手先翻棋…');
   updateTurnBanner();
   pump();
 }
+
+// ---------- 連線列：房間、顏色、對手狀態、投降、再來一局 ----------
+let offSince = null;
+const oppRole = () => role === 'a' ? 'b' : 'a';
+function makeBar() {
+  if ($('olBar')) { $('olAgain').textContent = '再來一局'; $('olAgain').disabled = false; return; }
+  const d = document.createElement('div'); d.id = 'olBar'; d.className = 'note';
+  d.style.cssText = 'margin:6px auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center';
+  d.innerHTML = '<span id="olInfo"></span><button class="btn btn-danger" id="olResign">投降</button><button class="btn btn-gold" id="olClaim" style="display:none">宣告我獲勝（對手超時／離線）</button><button class="btn btn-primary" id="olAgain" style="display:none">再來一局</button><button class="btn btn-secondary" id="olLeave">離開</button>';
+  $('gameView').insertBefore(d, $('gameView').firstChild);
+  $('olLeave').onclick = () => location.reload();
+  $('olResign').onclick = () => {
+    if (gameOver || !confirm('確定要投降嗎？')) return;
+    sendN++; W(mk(role) + '/e' + sendN, JSON.stringify({t: 'r'}));
+    ON.noAudit = false; finishGame('你投降了', ON.myColor ? opp(ON.myColor) : 'draw');
+  };
+  $('olClaim').onclick = () => { ON.noAudit = true; finishGame((offSince ? '對手已離線' : '對手超時') + '，你獲勝', ON.myColor || 'draw'); };
+  $('olAgain').onclick = () => { $('olAgain').disabled = true; $('olAgain').textContent = '等待對手同意…'; once('rm', () => W(mk(role) + '/rm', '1')); };
+  setInterval(bar, 1000);
+}
+function bar() {
+  const b = $('olBar'); if (!b) return;
+  const on = (G.pres || {})[oppRole()] !== false;
+  if (!on) { if (!offSince) offSince = Date.now(); } else offSince = null;
+  const off = offSince ? Math.round((Date.now() - offSince) / 1000) : 0;
+  const col = ON.myColor ? (ON.myColor === 'red' ? '紅方' : '黑方') : '（翻棋後決定）';
+  $('olInfo').textContent = '房間 ' + code + '　你是 ' + col + '　對手：' + (on ? '在線' : '離線 ' + off + ' 秒');
+  const idleSec = Math.round((Date.now() - (ON.lastAct || Date.now())) / 1000);
+  const mine = ON.active && ON.myTurn();
+  $('olClaim').style.display = (!gameOver && ON.active && !mine && ((!on && off >= 20) || idleSec >= 120)) ? '' : 'none';
+  $('olResign').style.display = (!gameOver && ON.active) ? '' : 'none';
+  $('olAgain').style.display = gameOver ? '' : 'none';
+}
+async function rematchCheck() {
+  if (!gameOver || !G.am || !G.bm || !G.am.rm || !G.bm.rm) return;
+  if (role === 'a' && !sent.mkNext) {
+    sent.mkNext = 1;
+    for (let i = 0; i < 5; i++) {
+      const c = String(Math.floor(Math.random() * 9000) + 1000);
+      try { await set(ref(db, 'mp/' + c + '/a'), me); await set(ref(db, 'mp/' + c + '/am/mode'), ON.mode); await W('am/next', c); break; } catch (e) {}
+    }
+  }
+  if (!G.am || !G.am.next || ON.switching) return;
+  {
+    ON.switching = true; const c = G.am.next;
+    try { if (role === 'b') await set(ref(db, 'mp/' + c + '/b'), me); } catch (e) { olMsg('再來一局失敗：' + (e.code || e.message)); return; }
+    switchRoom(c);
+  }
+}
+function switchRoom(c) {
+  if (unsubRoom) unsubRoom();
+  try { set(ref(db, 'mp/' + code + '/pres/' + role), false); } catch (e) {}
+  for (const k of Object.keys(sent)) delete sent[k];
+  waiters.length = 0; G = {}; code = c; seedHex = null; seedReady = false; started = false; nextIn = 1; sendN = 0; pumping = false; M = null; P = null;
+  ON.active = false; ON.pending = false; offSince = null;
+  setStatus('準備下一局…洗牌中');
+  begin();
+}
+
+// ---------- 邀請連結：?room=1234&mode=normal ----------
+(function () {
+  const qp = new URLSearchParams(location.search), qr = qp.get('room'), qm = qp.get('mode');
+  if (!/^\d{4}$/.test(qr || '') || !OKMODES.includes(qm)) return;
+  const card = document.querySelector('.mode-card[data-mode="' + qm + '"]'); if (!card) return;
+  card.click(); $('mOnline').click(); $('olCode').value = qr;
+  const t = setInterval(() => { if (!$('olJoin').disabled) { clearInterval(t); $('olJoin').click(); } }, 200);
+})();

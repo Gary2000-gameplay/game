@@ -295,6 +295,7 @@
           <button class="btn btn-primary" id="olCreate" disabled>建立房間</button>
           <input id="olCode" maxlength="4" inputmode="numeric" placeholder="房間碼" style="width:96px;padding:8px;border-radius:8px;border:1px solid #555;background:#0d0f13;color:#fff;font-size:1rem;text-align:center">
           <button class="btn btn-secondary" id="olJoin" disabled>加入</button>
+          <button class="btn btn-secondary" id="olCopy" style="display:none">複製邀請連結</button>
         </div>
       </div>
       <button class="btn btn-danger" id="mBack">← 返回首頁</button>
@@ -1667,7 +1668,8 @@ function finishGame(msg, winner) {
   { const rp = $('recPanel'); if (rp) rp.style.display = ''; }
   if (winner === 'draw') { banner('和局', msg, 'draw'); return; }
   if (winner) {
-    const lose = vsAI && playerColor && winner !== playerColor, fid = gameId;
+    const pc = ON.active ? ON.myColor : (vsAI ? playerColor : null);
+    const lose = !!pc && winner !== pc, fid = gameId;
     setTimeout(() => {
       if (fid !== gameId) return;
       if (lose) { banner('敗　北', msg, 'lose'); flash('lose'); shake(true); rain(); }
@@ -2881,6 +2883,6 @@ newGame(false);
 </script>
 
 
-<script src="mpcrypto.js?v=5"></script>
-<script type="module" src="online.js?v=5"></script>
+<script src="mpcrypto.js?v=6"></script>
+<script type="module" src="online.js?v=6"></script>
 </body></html>

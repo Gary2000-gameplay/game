@@ -12,7 +12,7 @@
     "matches": {
       "$u": {
         ".read": "$u === auth.uid",
-        ".write": "auth != null",
+        ".write": "auth != null && ((!newData.exists() && $u === auth.uid) || (newData.isString() && root.child('mp').child(newData.val()).child('a').val() === auth.uid))",
         ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}$/)"
       }
     },
@@ -43,13 +43,23 @@
         "am": {
           "$k": {
             ".write": "auth != null && !data.exists() && root.child('mp').child($c).child('a').val() === auth.uid",
-            ".validate": "newData.isString() && newData.val().length < 20000"
+            ".validate": "$k.matches(/^(e[0-9]{1,4}|h[0-9]{1,4}|k[0-9]{1,2}|L[1-4]|sc|sd|mode|rm|next)$/) && newData.isString() && newData.val().length < 20000 && (!$k.matches(/^e/) || newData.val().length < 200)"
           }
         },
         "bm": {
           "$k": {
             ".write": "auth != null && !data.exists() && root.child('mp').child($c).child('b').val() === auth.uid",
-            ".validate": "newData.isString() && newData.val().length < 20000"
+            ".validate": "$k.matches(/^(e[0-9]{1,4}|h[0-9]{1,4}|k[0-9]{1,2}|L[1-4]|sc|sd|mode|rm|next)$/) && newData.isString() && newData.val().length < 20000 && (!$k.matches(/^e/) || newData.val().length < 200)"
+          }
+        },
+        "pres": {
+          "a": {
+            ".write": "auth != null && root.child('mp').child($c).child('a').val() === auth.uid",
+            ".validate": "newData.isBoolean()"
+          },
+          "b": {
+            ".write": "auth != null && root.child('mp').child($c).child('b').val() === auth.uid",
+            ".validate": "newData.isBoolean()"
           }
         }
       }
