@@ -243,7 +243,7 @@ function startGame(mode) {
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { const p = board[r][c]; if (p && p.faceUp) ON.genInit.push({r, c, color: p.color}); }
   for (const id of ['btnNew', 'btnVsAI', 'btn2P']) { const e = $(id); if (e) e.style.display = 'none'; }
   const bb = $('btnBack'); if (bb) bb.replaceWith(Object.assign(bb.cloneNode(true), {onclick: () => location.reload()}));
-  addLog('線上對戰開始：你是玩家 ' + role.toUpperCase() + '，房間 ' + code);
+  addLog('線上對戰開始（版本 v4）：你是玩家 ' + role.toUpperCase() + '，房間 ' + code);
   setStatus(ON.role === ON.firstFlipper ? '你先翻棋：翻一子決定你的顏色' : '等對手先翻棋…');
   updateTurnBanner();
   pump();
